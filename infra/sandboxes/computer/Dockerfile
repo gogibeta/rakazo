@@ -86,7 +86,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xsel \
     poppler-utils \
     pandoc \
+    libatomic1 \
     python3-openpyxl \
+    python3-pil \
+    python3-websocket \
     ripgrep \
     fd-find \
     file \
@@ -145,11 +148,11 @@ RUN set -eux; \
     esac
 RUN ln -s "$(dpkg -L libnss-wrapper | grep '/libnss_wrapper.so$')" /usr/local/lib/libnss_wrapper.so
 ARG TARGETARCH
-ARG UV_VERSION=0.12.19
+ARG UV_VERSION=0.13.13
 RUN set -eux; \
   case "$TARGETARCH" in \
-    amd64) uv_arch=x86_64; uv_sha256=23bf5552d220e0842b65c862097b2ebaeba0064b74eda5e565e77fd25969d8c8 ;; \
-    arm64) uv_arch=aarch64; uv_sha256=0804e9b164c64b6914182d5920c08551958a095986f10a3731056df701126436 ;; \
+    amd64) uv_arch=x86_64; uv_sha256=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9 ;; \
+    arm64) uv_arch=aarch64; uv_sha256=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e ;; \
     *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
   esac; \
   archive="$(mktemp)"; \
@@ -160,11 +163,11 @@ RUN set -eux; \
   uv --version; \
   uvx --version
 # Bookworm has no gh package; pin the upstream binary and verify sha256, same as uv.
-ARG GH_VERSION=2.100.0
+ARG GH_VERSION=2.106.1
 RUN set -eux; \
   case "$TARGETARCH" in \
-    amd64) gh_arch=amd64; gh_sha256=e4d4bb4498e8d007abe545b6568926793ace1b6447da598294a610018cb164be ;; \
-    arm64) gh_arch=arm64; gh_sha256=ea4e7a581a32ccad6cc7923cb1576ac5859ba4b9a16ab22eb8f8a96e78e2e961 ;; \
+    amd64) gh_arch=amd64; gh_sha256=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;; \
+    arm64) gh_arch=arm64; gh_sha256=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 ;; \
     *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
   esac; \
   archive="$(mktemp)"; \
@@ -176,7 +179,11 @@ RUN set -eux; \
 # The page browser drives the visible Chromium through agent-browser, pinned and checked by sha256.
 COPY --chmod=755 install-agent-browser.sh /tmp/install-agent-browser.sh
 RUN /tmp/install-agent-browser.sh /usr/local/bin && rm /tmp/install-agent-browser.sh \
-  && mkdir -p /usr/local/lib/rakazo
+  && mkdir -p /usr/local/lib/rakazo \
+  && uv pip install --system --break-system-packages --no-cache playwright pymupdf \
+  && python3 -c 'import playwright, pymupdf, PIL, websocket; print("preinstalled:", pymupdf.__doc__[:24])' \
+  && playwright --version
+ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 ENV DISPLAY=:1
 ENV HOME=/home/rakazo
 # Keep UTF-8 explicit (an empty LANG broke non-ASCII file handling in the
