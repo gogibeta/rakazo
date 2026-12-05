@@ -36,7 +36,7 @@ overrides:
   react: 19.3.1
   react-dom: 19.3.1
   proxy-addr@<2.0.8: 2.0.8
-  dompurify@<3.4.17: 3.4.17
+  dompurify@<3.5.0: 3.5.0
   ws@>=8 <8.21.1: 8.22.0
   "@grpc/grpc-js@<1.14.5": 1.14.7
   "@opentelemetry/core@>=2 <2.8.0": 2.12.0
@@ -80,8 +80,8 @@ overrides:
   diff@>=6 <8.0.3: 9.0.0
   katex@<0.18.2: 0.18.2
   nodemailer@<10.4.1: 10.4.1
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
-  engine.io@<6.6.12: 6.6.12
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
+  engine.io@<6.6.13: 6.6.13
 
 patchedDependencies:
   dockerode@5.0.1: patches/dockerode@5.0.1.patch
