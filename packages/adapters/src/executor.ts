@@ -2099,9 +2099,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           if (checkpointLoadError) throw checkpointLoadError;
           const apifyApiKey = liveCreds.apifyApiKey?.trim() || "";
           const monidApiKey =
-            liveCreds.monidEnabled === false
-              ? ""
-              : liveCreds.tinyfishApiKey?.trim() || process.env.MONID_API_KEY?.trim() || "";
+            liveCreds.monidEnabled === false ? "" : liveCreds.tinyfishApiKey?.trim() || "";
           const ocrTools = !scripted ? buildOpenCodeReviewTools() : [];
           const apifyTools = !scripted && apifyApiKey ? buildApifyTools(liveCreds.apifyActors) : [];
           const monidTools = !scripted && monidApiKey ? buildMonidTools() : [];
