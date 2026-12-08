@@ -141,6 +141,14 @@ import {
   runModelChoice,
 } from "./model-selection.js";
 import { modelAcceptsImageInput } from "./model-vision.js";
+import {
+  buildMonidTools,
+  MONID_BALANCE_TOOL_NAME,
+  MONID_DISCOVER_TOOL_NAME,
+  MONID_INSPECT_TOOL_NAME,
+  MONID_RUN_TOOL_NAME,
+  runMonidTool,
+} from "./monid-tools.js";
 import { usesNativeShell } from "./native-shell.js";
 import type { CandidateReviewFinding } from "./open-code-review.js";
 import {
@@ -2090,10 +2098,13 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         try {
           if (checkpointLoadError) throw checkpointLoadError;
           const apifyApiKey = liveCreds.apifyApiKey?.trim() || "";
+          const monidApiKey =
+            liveCreds.monidEnabled === false ? "" : liveCreds.tinyfishApiKey?.trim() || "";
           const ocrTools = !scripted ? buildOpenCodeReviewTools() : [];
           const apifyTools = !scripted && apifyApiKey ? buildApifyTools(liveCreds.apifyActors) : [];
+          const monidTools = !scripted && monidApiKey ? buildMonidTools() : [];
           const systemTools = !scripted ? buildSystemResourcesTools() : [];
-          const extraTools = [...ocrTools, ...apifyTools, ...systemTools];
+          const extraTools = [...ocrTools, ...apifyTools, ...monidTools, ...systemTools];
           const allTools = extraTools.length > 0 ? [...tools, ...extraTools] : tools;
           const codeModeBuilt =
             !scripted && codeModeSetting !== "off" && allTools.length > 0
@@ -2415,6 +2426,20 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                         toolName === APIFY_GET_DATASET_TOOL_NAME
                       ) {
                         const text = await runApifyTool(toolName, toolArgs, apifyApiKey, {
+                          signal: context.signal,
+                        });
+                        return {
+                          kind: "agent_tool_result" as const,
+                          content: [{ type: "text" as const, text }],
+                        };
+                      }
+                      if (
+                        toolName === MONID_DISCOVER_TOOL_NAME ||
+                        toolName === MONID_INSPECT_TOOL_NAME ||
+                        toolName === MONID_RUN_TOOL_NAME ||
+                        toolName === MONID_BALANCE_TOOL_NAME
+                      ) {
+                        const text = await runMonidTool(toolName, toolArgs, monidApiKey, {
                           signal: context.signal,
                         });
                         return {

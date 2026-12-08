@@ -526,11 +526,13 @@ export function ServiceCredentialsSettings() {
           {/* Monid Web Search & Fetch On/Off toggle */}
           <div className="rounded-lg border border-border/80 bg-muted/30 p-3 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-body font-medium">Monid Web Search &amp; Fetch (TinyFish)</p>
+              <p className="text-body font-medium">
+                Monid (Web Search, Free Social API &amp; Tools)
+              </p>
               <p className="text-body-sm text-muted-foreground">
                 {monidEnabled
                   ? status.tinyfishApiKey
-                    ? "Enabled — using Monid /free/search and /free/fetch with automatic HTTP + browser fallback."
+                    ? "Enabled — using Monid free Web Search/Fetch, free Social API (Reddit, TikTok, YouTube, Instagram, LinkedIn), and 4,400+ Monid tools."
                     : "Enabled — save a Monid API key below to route search and fetch through Monid."
                   : "Off — Monid is paused (your saved key is kept); using DuckDuckGo + direct HTTP + browser fallback."}
               </p>

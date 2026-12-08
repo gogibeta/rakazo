@@ -32,6 +32,7 @@ describe("built-in skills", () => {
     expect(BUILTIN_AGENT_SKILLS.map((s) => s.name)).toContain("Open Code Review");
     expect(BUILTIN_AGENT_SKILLS.map((s) => s.name)).toContain("Open Code Review Delegate");
     expect(BUILTIN_AGENT_SKILLS.map((s) => s.name)).toContain("Apify Actors");
+    expect(BUILTIN_AGENT_SKILLS.map((s) => s.name)).toContain("Monid Social & Tools");
   });
 });
 
