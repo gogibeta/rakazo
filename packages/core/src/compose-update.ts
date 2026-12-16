@@ -330,7 +330,7 @@ export function composePullArgv(
 
 export function composeUpArgv(
   target: ComposeTarget,
-  options: { build?: boolean; services?: readonly string[] } = {},
+  options: { build?: boolean; removeOrphans?: boolean; services?: readonly string[] } = {},
 ): ComposeInvocation {
   const args = [
     ...composeBase(target),
@@ -343,6 +343,7 @@ export function composeUpArgv(
     "never",
   ];
   args.push(options.build === true ? "--build" : "--no-build");
+  if (options.removeOrphans === true) args.push("--remove-orphans");
   args.push(...(options.services ?? targetServices(target)));
   return { command: "docker", args };
 }
@@ -503,7 +504,7 @@ export function composeUpdatePlan(input: ComposeUpdatePlanInput): ComposeUpdateS
         args: ["merge", "--ff-only", `${remote}/${branch}`],
       },
     );
-    const up = composeUpArgv(input.target, { build: true });
+    const up = composeUpArgv(input.target, { build: true, removeOrphans: true });
     steps.push({
       id: "recreate",
       label: "Build the new images and recreate the services",
@@ -514,7 +515,7 @@ export function composeUpdatePlan(input: ComposeUpdatePlanInput): ComposeUpdateS
   }
 
   const pull = composePullArgv(input.target);
-  const up = composeUpArgv(input.target);
+  const up = composeUpArgv(input.target, { removeOrphans: true });
   steps.push(
     { id: "pull", label: "Download the new images", command: pull.command, args: pull.args },
     { id: "recreate", label: "Recreate the services", command: up.command, args: up.args },

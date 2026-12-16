@@ -288,6 +288,12 @@ describe("compose argv construction", () => {
     expect(composeUpArgv(target).args).not.toContain("--build");
     expect(composeUpArgv(target, { build: true }).args).toContain("--build");
     expect(composeUpArgv(target, { build: true }).args).not.toContain("--no-build");
+    expect(composeUpArgv(target).args).not.toContain("--remove-orphans");
+    expect(composeUpArgv(target, { removeOrphans: true }).args).toContain("--remove-orphans");
+    for (const strategy of ["pull", "build"] as const) {
+      const upStep = composeUpdatePlan({ strategy, target }).at(-1);
+      expect(upStep?.args).toContain("--remove-orphans");
+    }
   });
 
   it("never recreates the updater, which is the process running the update", () => {

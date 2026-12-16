@@ -48,6 +48,7 @@ import type { BillingService } from "../billing.js";
 import { getDeploymentHostStatus, restartDeploymentHost } from "../deployment-host.js";
 import { firstModelConnectAnalytics } from "../model-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
+import { createUpdaterClient } from "../updater-client.js";
 import {
   accountVoiceCatalog,
   disconnectVoiceCredential,
@@ -364,17 +365,27 @@ export function accountRoutes(ctx: RouterContext) {
         );
       }),
     },
-    updater: {
-      status: authed.updater.status.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      check: authed.updater.check.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      apply: authed.updater.apply.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-    },
+    updater: (() => {
+      const updater = createUpdaterClient({
+        updaterUrl: deps.env?.updaterUrl,
+        updaterToken: deps.env?.updaterToken,
+        revision: deps.env?.gitSha,
+      });
+      return {
+        status: authed.updater.status.handler(async ({ context }) => {
+          await requireAdmin(deps, context.actor.userId);
+          return updater.status();
+        }),
+        check: authed.updater.check.handler(async ({ context, input }) => {
+          await requireAdmin(deps, context.actor.userId);
+          return updater.check(input);
+        }),
+        apply: authed.updater.apply.handler(async ({ context, input }) => {
+          await requireAdmin(deps, context.actor.userId);
+          return updater.apply(input);
+        }),
+      };
+    })(),
     approvalRules: {
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
         const rows = await listApprovalRules(deps.prisma, context.actor, input?.scope);
