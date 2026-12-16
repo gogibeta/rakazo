@@ -1175,6 +1175,20 @@ class AgentBrowserTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "not attached"):
                 helper.AgentBrowser(9222).batch([["snapshot"]])
 
+    def test_accepts_a_first_call_that_attached_over_cdp(self):
+        # A fresh session's first batch reports launched while its daemon starts, even when it
+        # attached to the screen's Chrome over CDP; the session tab matching the screen
+        # browser's tab list proves the attachment.
+        launched = [{"success": True, "result": {"lifecycle": {"launched": True}, "url": "https://x.test/"}}]
+        tabs = {"data": {"tabs": [{"type": "page", "targetId": "front", "active": True}]}}
+        answers = [subprocess.CompletedProcess([], 0, json.dumps(launched), ""),
+                   subprocess.CompletedProcess([], 0, json.dumps(tabs), "")]
+        listing = [{"type": "page", "id": "front", "url": "https://x.test/"}]
+        with patch.object(helper.subprocess, "run", side_effect=answers), \
+                patch.object(helper, "http_get_json", return_value=listing):
+            results = helper.AgentBrowser(9222).batch([["get", "url"]])
+        self.assertEqual(results[0]["url"], "https://x.test/")
+
     def test_picks_the_tab_last_brought_to_the_front(self):
         listing = [{"type": "browser_ui", "id": "ui", "url": "chrome://webui-toolbar.top-chrome/"},
                    {"type": "page", "id": "settings", "url": "chrome://settings/"},
