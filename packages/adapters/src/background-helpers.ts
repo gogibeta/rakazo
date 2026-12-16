@@ -1,11 +1,11 @@
 import { runContinueJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
-  ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   escapePromptData,
   HELPER_RESULT_TRIGGER,
   isConversationalRun,
+  QUEUE_HOLDING_RUN_STATUSES,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -18,7 +18,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "./executor-deps.js";
-import { helperResultText, MAX_PARALLEL_SUBAGENTS } from "./pi-runtime-subagent.js";
+import { helperResultText, maxParallelSubagents } from "./pi-runtime-subagent.js";
 import type { RunContext } from "./run-context.js";
 import { runLeaseFor } from "./run-messages.js";
 
@@ -118,10 +118,10 @@ export async function startBackgroundHelper(
       where: {
         botId: bot.id,
         trigger: BACKGROUND_HELPER_TRIGGER,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
+        status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
       },
     });
-    if (running >= MAX_PARALLEL_SUBAGENTS) return "full" as const;
+    if (running >= maxParallelSubagents()) return "full" as const;
     // Only this turn's live worker may start one, but the card is not part of the turn: a turn
     // ending settles its own helper cards as stopped, while this helper keeps working.
     await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
@@ -179,7 +179,7 @@ export async function startBackgroundHelper(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (committed === "full") {
     return {
-      error: `${MAX_PARALLEL_SUBAGENTS} background helpers are already working. Wait for a result before starting another.`,
+      error: `${maxParallelSubagents()} background helpers are already working. Wait for a result before starting another.`,
     };
   }
   if (!committed) return started;

@@ -1,7 +1,6 @@
 import { withKeyedLock } from "./supervisor-logic.js";
 
 const botLifecycleLocks = new Map<string, Promise<unknown>>();
-const computerScreenLocks = new Map<string, Promise<unknown>>();
 const spaceComputerLocks = new Map<string, Promise<unknown>>();
 const ramAdmissionLocks = new Map<string, Promise<unknown>>();
 // Single key: the RAM budget is host-wide, so admission is one global critical section.
@@ -11,15 +10,6 @@ const RAM_ADMISSION_KEY = "host";
 // while POST still needs it between ensureBotNetwork and container attach.
 export async function withBotLifecycleLock<T>(botId: string, task: () => Promise<T>): Promise<T> {
   return withKeyedLock(botLifecycleLocks, botId, task);
-}
-
-// Serialize screen claim/release/cancel for one computer so a restart-orphan
-// cancel cannot race a replacement claim and kill the newer Chromium session.
-export async function withComputerScreenLock<T>(
-  computerId: string,
-  task: () => Promise<T>,
-): Promise<T> {
-  return withKeyedLock(computerScreenLocks, computerId, task);
 }
 
 // Serialize per-space create admission (count + create) so different bots cannot

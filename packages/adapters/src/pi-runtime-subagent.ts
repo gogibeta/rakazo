@@ -35,7 +35,18 @@ import { observedPiStream } from "./pi-usage.js";
 import { createRuntimeContextPolicy } from "./runtime-context.js";
 import { deliverFinishedShells } from "./shell-command-stream.js";
 
-export const MAX_PARALLEL_SUBAGENTS = 4;
+const DEFAULT_MAX_PARALLEL_SUBAGENTS = 4;
+
+/**
+ * How many helpers one bot may have working at once: `RAKAZO_MAX_PARALLEL_SUBAGENTS` when it is a
+ * positive integer, else 4.
+ */
+export function maxParallelSubagents(): number {
+  const raw = Number(process.env.RAKAZO_MAX_PARALLEL_SUBAGENTS?.trim());
+  return Number.isSafeInteger(raw) && raw >= 1 ? raw : DEFAULT_MAX_PARALLEL_SUBAGENTS;
+}
+
+export const MAX_PARALLEL_SUBAGENTS = DEFAULT_MAX_PARALLEL_SUBAGENTS;
 
 /**
  * Tools a clean-room reviewer run is never given. Each one reaches the bot's own earlier work —

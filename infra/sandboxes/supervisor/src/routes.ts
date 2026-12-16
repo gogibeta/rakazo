@@ -66,12 +66,7 @@ import {
   isRakazoContainer,
   managedContainer,
 } from "./identity.js";
-import {
-  withBotLifecycleLock,
-  withComputerScreenLock,
-  withRamAdmissionLock,
-  withSpaceComputerLock,
-} from "./locks.js";
+import { withBotLifecycleLock, withRamAdmissionLock, withSpaceComputerLock } from "./locks.js";
 import {
   computerNetworkName,
   ensureBotNetwork,
@@ -91,6 +86,7 @@ import {
   ensureManagedScreen,
   managedScreen,
   setInteractiveScreen,
+  withComputerScreenLock,
 } from "./screens.js";
 import {
   assertInsideWorkspace,
@@ -970,6 +966,7 @@ app.post("/computers/:id/screen-mode", async (c) => {
           } else {
             delete slot.controlled;
             delete slot.controlToken;
+            if (slot.idleAt !== undefined) slot.idleAt = Date.now();
           }
         }
       }
