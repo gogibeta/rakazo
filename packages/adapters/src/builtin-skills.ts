@@ -305,7 +305,7 @@ Workflow:
   },
   {
     name: "MoliPanda Browser",
-    description: "Pure-Rust 3-tier anti-detect browser, 44 MCP tools, API network_responses, streaming & JEV/DREX control",
+    description: "Pure-Rust anti-detect browser with MCP tools and JEV/DREX control",
     body: `Use MoliPanda (connected as an MCP server, e.g. \`molipanda mcp --no-llm\`) for fast, low-RAM, anti-detect browser automation, structured API scraping, media streaming, and heavy WebRTC/Meet/SPA tasks.
 
 ### 1. 3-Tier Hybrid Engine (Automatic Routing & RAM Reclamation)

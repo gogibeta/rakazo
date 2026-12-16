@@ -39,5 +39,8 @@ jobs:
       - run: pnpm db:generate
         env:
           DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
-      - run: pnpm sandbox:build
+      # The replay and user-identity tests exercise the local Chrome/CDP desktop
+      # path, so build the Chromium variant; the published image defaults to
+      # MoliPanda, which needs a host MCP service these tests do not run.
+      - run: docker build --build-arg BROWSER=chromium -t rakazo/computer:local infra/sandboxes/computer
       - run: pnpm test:computer-replay
