@@ -1,8 +1,11 @@
 #!/bin/sh
 set -eu
-# Always delegate to MoliPanda (Moli Rust engine) when available so
-# sandbox browser opens never spawn local Chromium processes.
-if [ -n "${MOLIPANDA_URL:-}" ] || command -v molipanda-browser >/dev/null 2>&1; then
+# Delegate to MoliPanda (Moli Rust engine) when the operator configured it, so
+# sandbox browser opens never spawn local Chromium processes. The CLI ships in
+# every image, so its mere presence must not hijack Chromium builds (the
+# computer replay tests exercise the local Chrome/CDP path); builds without a
+# local browser still fall through to the CLI below.
+if [ -n "${MOLIPANDA_URL:-}" ] && command -v molipanda-browser >/dev/null 2>&1; then
   if command -v molipanda-browser >/dev/null 2>&1; then
     target_url=""
     for arg in "$@"; do
