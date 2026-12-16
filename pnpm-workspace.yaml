@@ -29,7 +29,7 @@ supportedArchitectures:
 overrides:
   "ws@>=8.0.0 <8.23.2": ">=8.23.2"
   "ws@>=7.0.0 <7.5.14": ">=7.5.14"
-  "minimatch@>=11.0.0 <11.0.8": ">=11.0.10"
+  "minimatch@>=11.0.0 <=11.0.9": ">=11.0.10"
   "terser@>=5.0.0 <5.51.3": ">=5.51.3"
   "tar@<8.0.2": ">=8.0.2"
   "fast-xml-parser@<=5.12.0": ">=5.12.1"
@@ -82,6 +82,17 @@ overrides:
   nodemailer@<10.4.1: 10.4.1
   cross-spawn@>=7.0.0 <7.1.2: 7.1.2
   engine.io@<6.6.13: 6.6.13
+  "vite@>=8.3.0 <8.3.7": ">=8.3.7"
+  "css-what@<8.1.0": ">=8.1.0"
+  "semver@>=7.0.0 <7.8.6": ">=7.8.6"
+  "semver@^7.8.5": ">=7.8.6"
+  "@babel/core>semver": ">=7.8.6"
+  "@babel/helper-compilation-targets>semver": ">=7.8.6"
+  "@babel/helper-create-class-features-plugin>semver": ">=7.8.6"
+  "@babel/helper-create-regexp-features-plugin>semver": ">=7.8.6"
+  "@babel/plugin-transform-runtime>semver": ">=7.8.6"
+  "babel-plugin-polyfill-corejs2>semver": ">=7.8.6"
+  "semver@>=6.0.0 <6.3.2": ">=6.3.2"
 
 patchedDependencies:
   dockerode@5.0.1: patches/dockerode@5.0.1.patch
