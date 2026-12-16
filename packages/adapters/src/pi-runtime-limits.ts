@@ -21,7 +21,11 @@ export const DEFAULT_MODEL_STREAM_MAX_RETRIES = 1;
  * above and fails as a bare "terminated". The SDK's `timeoutMs` and the stream idle
  * watchdog bound both waits instead.
  */
-export const MODEL_STREAM_AGENT_TIMEOUTS = { headersTimeout: 0, bodyTimeout: 0 } as const;
+export const MODEL_STREAM_AGENT_TIMEOUTS = {
+  headersTimeout: 0,
+  bodyTimeout: 0,
+  allowH2: false,
+} as const;
 
 /** More retries extend the worst-case turn; the executor heartbeat renews its leases. */
 export function modelStreamMaxRetries(): number {
