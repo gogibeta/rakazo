@@ -93,7 +93,7 @@ async function enhanceConnectorResultWithDecision(
   call: ToolCall,
   result: unknown,
 ): Promise<unknown> {
-  const decisions = ctx.providers.decisions;
+  const decisions = ctx.providers?.decisions;
   if (!decisions || !result || typeof result !== "object") return result;
   const record = result as Record<string, unknown>;
   if (record.isError === true || typeof record.error === "string") return result;
@@ -289,14 +289,14 @@ export const integrationTools: ToolHandlers = {
       if (url) ctx.trust.searchResultUrls.add(url);
     }
     if (
-      ctx.providers.decisions &&
+      ctx.providers?.decisions &&
       "results" in found &&
       Array.isArray(found.results) &&
       found.results.length >= 4
     ) {
       const ranked = await rerankSearchResultsWithDecision(
-        ctx.providers.decisions.provider,
-        ctx.providers.decisions.model,
+        ctx.providers?.decisions.provider,
+        ctx.providers?.decisions.model,
         String(call.args.query ?? ""),
         found.results,
         context,
@@ -328,7 +328,7 @@ export const integrationTools: ToolHandlers = {
       browserFallback,
     );
     if (
-      ctx.providers.decisions &&
+      ctx.providers?.decisions &&
       fetched &&
       typeof fetched === "object" &&
       "text" in fetched &&
@@ -338,8 +338,8 @@ export const integrationTools: ToolHandlers = {
       let admissionPruned = false;
       let injectionFlagged = false;
       const screen = await screenUntrustedContentWithDecision(
-        ctx.providers.decisions.provider,
-        ctx.providers.decisions.model,
+        ctx.providers?.decisions.provider,
+        ctx.providers?.decisions.model,
         text,
         typeof call.args.url === "string" ? call.args.url : undefined,
         ctx.context,
@@ -351,8 +351,8 @@ export const integrationTools: ToolHandlers = {
       if (text.length > 8_000) {
         const pruned = await pruneToolOutputAtAdmission(text, {
           goal: String(call.args.query ?? call.args.url ?? "extract key page content"),
-          decision: ctx.providers.decisions.provider,
-          model: ctx.providers.decisions.model,
+          decision: ctx.providers?.decisions.provider,
+          model: ctx.providers?.decisions.model,
           context: ctx.context,
         });
         if (pruned.pruned) {
@@ -372,7 +372,7 @@ export const integrationTools: ToolHandlers = {
     return call.finish(fetched);
   },
   async decide(ctx, call) {
-    const decisions = ctx.providers.decisions;
+    const decisions = ctx.providers?.decisions;
     if (!decisions) return call.finish({ error: "Decision model is unavailable." });
     return call.finish(await decisionFromTool(decisions, ctx.context, call.args, ctx.secrets));
   },
