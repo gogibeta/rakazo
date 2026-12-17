@@ -847,6 +847,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       hostRestartSecret: env.hostRestartSecret,
       updaterUrl: env.updaterUrl,
       updaterToken: env.updaterToken,
+      updateRepoUrl: env.updateRepoUrl,
       maxUploadSizeBytes: env.maxUploadSizeBytes,
       maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
       agentRuntime: env.agentRuntime,
