@@ -149,7 +149,7 @@ required_files=("$COMPOSE_FILE" "$ENV_EXAMPLE")
 # because it is what every other download is checked against: a manifest that could be
 # swapped would verify anything. Regenerate this constant with
 # infra/compose/write-download-checksums.sh and update it here when those files change.
-readonly SHA256SUMS_SHA256="32635cc59ab07673cf5ba33be38ca314176b6490d22559dad1569213635230b0"
+readonly SHA256SUMS_SHA256="81d1b6ec455f007c176df18a4dc406c951333ce611bd9fcfd43e6f01766c0a20"
 if [[ "$offline" == true ]]; then
   for filename in "${required_files[@]}"; do
     [[ -f "$filename" ]] || fail "--offline requires local ${filename}; copy it into the working directory first."

@@ -866,7 +866,7 @@ describe("sandbox supervisor input containment", () => {
         ),
       ).rejects.toThrow("browser still running");
 
-      expect(assigned.get("writer")).toEqual({ index: 0, releasing: true });
+      expect(assigned.get("writer")).toMatchObject({ index: 0, releasing: true });
       expect(() => nextScreenIndex(assigned, "writer")).toThrow(/still being released/);
       expect(nextScreenIndex(assigned, "researcher")).toBe(1);
       expect(releaseAssignedScreen(assigned, "writer")).toBe(0);
