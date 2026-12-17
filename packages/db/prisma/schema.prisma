@@ -715,6 +715,7 @@ model SpaceKey {
 
   @@unique([spaceId, version])
   @@index([masterKeyId])
+  @@index([masterKeyId, id])
   @@map("space_keys")
 }
 

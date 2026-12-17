@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { sliceWellFormed } from "./utf8.js";
 
 export const DEFAULT_WEB_SEARCH_MAX_RESULTS = 5;
@@ -51,4 +52,10 @@ export function clampMaxChars(value: unknown): number {
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n)) return DEFAULT_WEB_FETCH_MAX_CHARS;
   return Math.min(MAX_WEB_FETCH_MAX_CHARS, Math.max(MIN_WEB_FETCH_MAX_CHARS, Math.floor(n)));
+}
+
+/** The day a provider's publication date starts with, if it is a real `YYYY-MM-DD` date. */
+export function publishedDay(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return z.iso.date().safeParse(value.slice(0, 10)).data;
 }

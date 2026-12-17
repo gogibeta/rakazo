@@ -101,11 +101,16 @@ export function createDb(
     connectionString,
     max: 2,
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
-    idleTimeoutMillis: 30_000,
+    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup.
+    idleTimeoutMillis: 0,
     application_name: options.applicationName && `${options.applicationName}-keys`,
     keepAlive: true,
   });
   keyPool.on("error", () => undefined);
+  keyPool.on("connect", (client) => {
+    client.on("error", () => undefined);
+  });
+  installConnectRetry(keyPool);
   pinTimeZone(keyPool);
   installDbContext(keyPool);
   installSaturationReport(keyPool, keyPool.options.application_name);

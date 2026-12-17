@@ -11,6 +11,7 @@ import {
   rerankSearchResultsWithDecision,
   screenUntrustedContentWithDecision,
 } from "./decision-agent-boosts.js";
+import { extractSnapshotCandidates, selectBrowserActionWithDecision } from "./decision-browser.js";
 import { decisionFromTool } from "./decision-tools.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "./mcp-app.js";
 import { addMcpServerFromTool } from "./mcp-server-tool.js";
@@ -81,9 +82,131 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         }
       }
     }
-    return call.finish(result);
+    const enhanced = await enhanceConnectorResultWithDecision(ctx, call, result);
+    return call.finish(enhanced);
   }
   return call.finish({ error: `unknown tool ${name}` });
+}
+
+async function enhanceConnectorResultWithDecision(
+  ctx: RunContext,
+  call: ToolCall,
+  result: unknown,
+): Promise<unknown> {
+  const decisions = ctx.providers?.decisions;
+  if (!decisions || !result || typeof result !== "object") return result;
+  const record = result as Record<string, unknown>;
+  if (record.isError === true || typeof record.error === "string") return result;
+
+  let text: string | null = null;
+  let textBlockIndex = -1;
+  if (Array.isArray(record.content)) {
+    for (let i = 0; i < record.content.length; i++) {
+      const block = record.content[i];
+      if (
+        block &&
+        typeof block === "object" &&
+        (block as { type?: unknown }).type === "text" &&
+        typeof (block as { text?: unknown }).text === "string"
+      ) {
+        text = (block as { text: string }).text;
+        textBlockIndex = i;
+        break;
+      }
+    }
+  } else if (typeof record.snapshot === "string") {
+    text = record.snapshot;
+  } else if (typeof record.text === "string") {
+    text = record.text;
+  }
+
+  if (!text || text.length < 40) return result;
+
+  const goal =
+    typeof call.args.query === "string" && call.args.query.trim()
+      ? call.args.query.trim()
+      : (ctx.task?.prompt ?? "complete the active browser task");
+  const urlMatch = text.match(/\bhttps?:\/\/[^\s"'<>\]]+/i);
+  const url =
+    typeof call.args.url === "string"
+      ? call.args.url
+      : typeof record.url === "string"
+        ? record.url
+        : (urlMatch?.[0] ?? "");
+
+  let nextText = text;
+  let decisionSuggestion: unknown = undefined;
+  let injectionFlagged = false;
+  let admissionPruned = false;
+
+  // 1. Single-pass JEV/DREX browser action selection when MCP output contains indexed interactive refs (e.g. MoliPanda extract_tree)
+  if (extractSnapshotCandidates(text).length > 0) {
+    const suggestion = await selectBrowserActionWithDecision(
+      decisions.provider,
+      decisions.model,
+      { goal, url, snapshot: text },
+      ctx.context,
+    ).catch(() => null);
+    if (suggestion) decisionSuggestion = suggestion;
+  }
+
+  // 2. Prompt-injection screening on untrusted web/browser MCP output
+  if (url || decisionSuggestion !== undefined || text.length > 500) {
+    const screen = await screenUntrustedContentWithDecision(
+      decisions.provider,
+      decisions.model,
+      nextText,
+      url || undefined,
+      ctx.context,
+    ).catch(() => ({
+      flagged: false,
+      level: "safe" as const,
+      confidence: 0,
+      banner: undefined,
+    }));
+    if (screen.flagged && screen.banner) {
+      nextText = `${screen.banner}${nextText}`;
+      injectionFlagged = true;
+    }
+  }
+
+  // 3. Cache-safe JEV/DREX context pruning at admission for oversized MCP outputs
+  if (nextText.length > 8_000) {
+    const pruned = await pruneToolOutputAtAdmission(nextText, {
+      goal,
+      decision: decisions.provider,
+      model: decisions.model,
+      context: ctx.context,
+    }).catch(() => ({ pruned: false, text: nextText }));
+    if (pruned.pruned) {
+      nextText = pruned.text;
+      admissionPruned = true;
+    }
+  }
+
+  if (decisionSuggestion === undefined && !injectionFlagged && !admissionPruned) {
+    return result;
+  }
+
+  const out: Record<string, unknown> = { ...record };
+  if (nextText !== text) {
+    if (textBlockIndex >= 0 && Array.isArray(record.content)) {
+      const nextContent = record.content.slice();
+      nextContent[textBlockIndex] = {
+        ...(record.content[textBlockIndex] as Record<string, unknown>),
+        text: nextText,
+      };
+      out.content = nextContent;
+    } else if (typeof record.snapshot === "string") {
+      out.snapshot = nextText;
+    } else if (typeof record.text === "string") {
+      out.text = nextText;
+    }
+  }
+  if (decisionSuggestion !== undefined) out.decisionSuggestion = decisionSuggestion;
+  if (injectionFlagged) out.injectionFlagged = true;
+  if (admissionPruned) out.admissionPruned = true;
+  return out;
 }
 
 /**
@@ -166,14 +289,14 @@ export const integrationTools: ToolHandlers = {
       if (url) ctx.trust.searchResultUrls.add(url);
     }
     if (
-      ctx.providers.decisions &&
+      ctx.providers?.decisions &&
       "results" in found &&
       Array.isArray(found.results) &&
       found.results.length >= 4
     ) {
       const ranked = await rerankSearchResultsWithDecision(
-        ctx.providers.decisions.provider,
-        ctx.providers.decisions.model,
+        ctx.providers?.decisions.provider,
+        ctx.providers?.decisions.model,
         String(call.args.query ?? ""),
         found.results,
         context,
@@ -205,7 +328,7 @@ export const integrationTools: ToolHandlers = {
       browserFallback,
     );
     if (
-      ctx.providers.decisions &&
+      ctx.providers?.decisions &&
       fetched &&
       typeof fetched === "object" &&
       "text" in fetched &&
@@ -215,8 +338,8 @@ export const integrationTools: ToolHandlers = {
       let admissionPruned = false;
       let injectionFlagged = false;
       const screen = await screenUntrustedContentWithDecision(
-        ctx.providers.decisions.provider,
-        ctx.providers.decisions.model,
+        ctx.providers?.decisions.provider,
+        ctx.providers?.decisions.model,
         text,
         typeof call.args.url === "string" ? call.args.url : undefined,
         ctx.context,
@@ -228,8 +351,8 @@ export const integrationTools: ToolHandlers = {
       if (text.length > 8_000) {
         const pruned = await pruneToolOutputAtAdmission(text, {
           goal: String(call.args.query ?? call.args.url ?? "extract key page content"),
-          decision: ctx.providers.decisions.provider,
-          model: ctx.providers.decisions.model,
+          decision: ctx.providers?.decisions.provider,
+          model: ctx.providers?.decisions.model,
           context: ctx.context,
         });
         if (pruned.pruned) {
@@ -249,7 +372,7 @@ export const integrationTools: ToolHandlers = {
     return call.finish(fetched);
   },
   async decide(ctx, call) {
-    const decisions = ctx.providers.decisions;
+    const decisions = ctx.providers?.decisions;
     if (!decisions) return call.finish({ error: "Decision model is unavailable." });
     return call.finish(await decisionFromTool(decisions, ctx.context, call.args, ctx.secrets));
   },

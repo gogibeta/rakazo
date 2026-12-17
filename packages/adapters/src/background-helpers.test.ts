@@ -27,6 +27,7 @@ function harness(
   overrides: {
     trigger?: string;
     threadBotId?: string | null;
+    helperStatuses?: string[];
     /** The member's saved model-role rows, read by the subagent-model lookup. */
     roles?: Array<{ role: string; position: number; provider: string; modelId: string }>;
   } = {},
@@ -38,7 +39,11 @@ function harness(
     task: { create: vi.fn(async () => ({ id: "helper-task" })) },
     run: {
       findFirst: vi.fn(async () => null),
-      count: vi.fn(async () => 0),
+      count: vi.fn(
+        async ({ where }: { where: { status: { in: string[] } } }) =>
+          (overrides.helperStatuses ?? []).filter((status) => where.status.in.includes(status))
+            .length,
+      ),
       create: createRun,
     },
   };
@@ -67,6 +72,41 @@ function harness(
 }
 
 describe("starting a background helper", () => {
+  it("refuses a fifth working helper, but not while the others only wait on questions", async () => {
+    const working = harness({
+      helperStatuses: ["queued", "leased", "running", "waiting_takeover"],
+    });
+    await expect(startBackgroundHelper(working.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("4 background helpers are already working"),
+    });
+    expect(working.createRun).not.toHaveBeenCalled();
+
+    const asking = harness({ helperStatuses: Array(4).fill("waiting_input") });
+    await expect(startBackgroundHelper(asking.ctx, START)).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["2", 2],
+    [" 50 ", 50],
+    ["", 4],
+    ["0", 4],
+    ["-1", 4],
+    ["2.5", 4],
+    ["lots", 4],
+  ])("with RAKAZO_MAX_PARALLEL_SUBAGENTS=%j allows %i working helpers", async (value, limit) => {
+    vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", value);
+    try {
+      const full = harness({ helperStatuses: Array(limit).fill("running") });
+      await expect(startBackgroundHelper(full.ctx, START)).resolves.toEqual({
+        error: expect.stringContaining(`${limit} background helpers are already working`),
+      });
+      const free = harness({ helperStatuses: Array(limit - 1).fill("running") });
+      await expect(startBackgroundHelper(free.ctx, START)).resolves.toMatchObject({ ok: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("starts one from the owner's own chat and queues its run", async () => {
     const h = harness();
     await expect(startBackgroundHelper(h.ctx, START)).resolves.toMatchObject({ ok: true });

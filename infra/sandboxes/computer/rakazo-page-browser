@@ -577,13 +577,17 @@ class AgentBrowser:
         if not isinstance(items, list):
             raise AbError(str((items or {}).get("error") if isinstance(items, dict) else items)[:500])
         results: list[Any] = []
+        launched = False
         for index, item in enumerate(items):
             if not isinstance(item, dict):
                 raise AbError("agent-browser gave no answer", index)
             data = item.get("result") if isinstance(item.get("result"), dict) else {}
             # Only ever the browser on the screen: a page agent-browser opened itself is not the bot's.
+            # Its first call on a fresh session also reports launched while attaching over CDP to the
+            # screen's Chrome (the daemon and session start then), so the report alone is not proof:
+            # attachment is verified against the screen browser's own tab list below.
             if (data.get("lifecycle") or {}).get("launched") is True:
-                raise RuntimeError("Page browser is not attached to this computer's Chrome.")
+                launched = True
             if not item.get("success"):
                 if bail:
                     raise AbError(str(item.get("error") or "agent-browser failed"), index)
@@ -592,7 +596,19 @@ class AgentBrowser:
             results.append(data)
         if len(results) < len(commands):
             raise AbError("agent-browser stopped early", len(results))
+        if launched and not self.attached_to_screen():
+            raise RuntimeError("Page browser is not attached to this computer's Chrome.")
         return results
+
+    def attached_to_screen(self) -> bool:
+        """Whether the session reads a tab of the browser on this display's CDP port."""
+        tab = self.session_tab()
+        if not tab:
+            return False
+        try:
+            return tab in {str(target.get("id")) for target in page_tabs(self.port)}
+        except Exception:  # noqa: BLE001
+            return False
 
     def session_tab(self) -> str | None:
         """The tab the session reads now; it also follows tabs opened while it was attached."""

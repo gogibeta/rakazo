@@ -30,7 +30,7 @@ export function createCheckedProxyDispatcher(
   resolve: ResolveHostname,
   validate: ValidateAddresses,
   connectTimeout?: number,
-  responseTimeouts?: Pick<Agent.Options, "headersTimeout" | "bodyTimeout">,
+  responseTimeouts?: Pick<Agent.Options, "headersTimeout" | "bodyTimeout" | "allowH2">,
   proxyUrl?: string,
 ): Dispatcher {
   const connect = {
@@ -51,7 +51,7 @@ export function createCheckedProxyDispatcher(
   for (const proxy of proxies) {
     if (proxy && !/^https?:\/\//i.test(proxy)) throw new Error("Only HTTP proxies are supported");
   }
-  if (!proxies.some(Boolean)) return new Agent({ ...responseTimeouts, connect });
+  if (!proxies.some(Boolean)) return new Agent({ allowH2: false, ...responseTimeouts, connect });
   return new EnvHttpProxyAgent({
     ...responseTimeouts,
     connect,

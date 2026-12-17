@@ -47,6 +47,7 @@ x-app-environment: &app-environment # Runtime
   TICKET_BOARD_ENABLED:
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
+  RAKAZO_MAX_PARALLEL_SUBAGENTS:
   BOT_MESSAGE_MAX_HOPS:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
   TEACH_RECORDING_TTL_MS:
@@ -334,7 +335,7 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    pids_limit: 200
+    pids_limit: 512
     mem_limit: 2g
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rakazo}
@@ -415,6 +416,8 @@ services:
       SANDBOX_COMPUTER_DNS: ${SANDBOX_COMPUTER_DNS:-}
       SANDBOX_COMPUTER_MOUNTS: ${SANDBOX_COMPUTER_MOUNTS:-}
       RAKAZO_BROWSER_ALLOW_PRIVATE_HOSTS: ${RAKAZO_BROWSER_ALLOW_PRIVATE_HOSTS:-}
+      MOLIPANDA_URL:
+      MOLIPANDA_MCP_TOKEN:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-}
       AXIOM_TOKEN: ${AXIOM_TOKEN:-}
@@ -520,6 +523,8 @@ services:
     # process before its graceful shutdown finishes in-flight requests and jobs.
     working_dir: /app/apps/api
     command: ["node", "--max-old-space-size=640", "--enable-source-maps", "dist/index.js"]
+    # A stop drains requests for up to 20 seconds and hands back running turns; Docker's default of 10 would kill it first.
+    stop_grace_period: 30s
     init: true
     security_opt:
       - no-new-privileges:true
@@ -576,6 +581,9 @@ services:
       RAKAZO_MIN_CLIENT_BUILD:
       RAKAZO_NAV_LINKS:
       RAKAZO_ADMIN_EMAILS:
+      # Optional: connect /admin Server Updates to the opt-in updater sidecar on the control network.
+      RAKAZO_UPDATER_URL: ${RAKAZO_UPDATER_URL:-}
+      RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_TOKEN:-}
       SYSTEM_FILES_ROOT:
       VOICE_SUMMARY_MIN_CHARS:
     ports:

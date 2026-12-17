@@ -108,6 +108,18 @@ async function menu(name: string, item: string) {
   if (!found) throw new Error(`Missing menu item ${item}`);
   await click(found);
 }
+async function pickThinking(name: string, level: string) {
+  await click(
+    container.querySelector<HTMLElement>(
+      `button[aria-label^="Thinking: "][aria-label$=" (${name})"]`,
+    ),
+  );
+  await click(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+      (entry) => entry.textContent === level,
+    ),
+  );
+}
 const rows = () =>
   [...container.querySelectorAll('[data-testid^="model-role-row-"]')].map(
     (row) => row.querySelector("button")?.textContent,
@@ -386,18 +398,35 @@ describe("shared role editor", () => {
     );
     saved = { primary: { ...chat, thinkingLevel: "high" }, backups: [jev] };
     await render({ thinking: true });
-    await menu("Chat", "Thinking");
-    await click(
-      [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
-        (entry) => entry.textContent === "Low",
-      ),
-    );
+    await pickThinking("Chat", "Low");
     expect(api.setRole).toHaveBeenLastCalledWith(
       {
         role: "main",
         expectedUserId: "user",
         scope: "account",
         primary: { ...chat, thinkingLevel: "low" },
+      },
+      expect.anything(),
+    );
+  });
+  it("saves a fallback model's thinking level from its badge", async () => {
+    api.forRole.mockResolvedValue(
+      catalog.map((entry) =>
+        entry.id === "chat" ? { ...entry, thinkingLevels: ["off", "low", "high"] } : entry,
+      ),
+    );
+    saved = { primary: jev, backups: [chat] };
+    await render({ thinking: true });
+    expect(container.querySelector('[data-testid="model-role-row-2"]')?.textContent).toContain(
+      "Thinking: Default",
+    );
+    await pickThinking("Chat", "Low");
+    expect(api.setRole).toHaveBeenLastCalledWith(
+      {
+        role: "main",
+        scope: "account",
+        expectedUserId: "user",
+        backups: [{ ...chat, thinkingLevel: "low" }],
       },
       expect.anything(),
     );

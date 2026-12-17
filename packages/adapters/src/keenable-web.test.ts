@@ -33,7 +33,14 @@ describe("optional Keenable web provider", () => {
     expect(
       await webSearchFromTool(provider, context, { query: "current question", maxResults: 1 }),
     ).toEqual({
-      results: [{ title: "Source", url: "https://example.test/page", snippet: "Useful evidence" }],
+      results: [
+        {
+          title: "Source",
+          url: "https://example.test/page",
+          snippet: "Useful evidence",
+          published: "2026-07-28",
+        },
+      ],
     });
     expect(peer.calls[0]).toEqual({
       name: "search_web_pages",
@@ -90,7 +97,14 @@ describe("optional Keenable web provider", () => {
         maxResults: 1,
       }),
     ).toEqual({
-      results: [{ title: "Source", url: "https://example.test/page", snippet: "Useful evidence" }],
+      results: [
+        {
+          title: "Source",
+          url: "https://example.test/page",
+          snippet: "Useful evidence",
+          published: "2026-07-28",
+        },
+      ],
     });
   });
 

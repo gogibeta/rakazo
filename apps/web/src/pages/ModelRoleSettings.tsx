@@ -30,9 +30,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   SectionHeading,
   Spinner,
@@ -71,7 +68,7 @@ type Props = {
   onManage: (provider: string, credentialId: string) => void;
   /** Opens one model's settings on the connection that runs it. */
   onManageModel?: (choice: { provider: string; modelId: string; credentialId: string }) => void;
-  /** Offer effort for the first row when its model can think. */
+  /** Offer effort on each row whose model can think. */
   thinking?: boolean;
   onChanged?: () => void;
   /** The connection form, when it was opened from this list. */
@@ -200,9 +197,9 @@ export function ModelRoleSettings({
   }));
   // A pinned row runs on its connection; others on the provider's newest.
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
-  const thinkingLevels =
-    thinking && primary
-      ? modelThinkingLevels(connectionFor(primary), entryFor(primary), primary.modelId).filter(
+  const thinkingLevelsFor = (choice: ModelRoleChoice) =>
+    thinking
+      ? modelThinkingLevels(connectionFor(choice), entryFor(choice), choice.modelId).filter(
           (level) => level !== "off",
         )
       : [];
@@ -243,10 +240,16 @@ export function ModelRoleSettings({
         at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)),
       );
     });
-  const setThinking = (level: ThinkingLevel | null) =>
-    save((current) => ({
-      primary: current.primary && { ...current.primary, thinkingLevel: level },
-    }));
+  const setThinking = (target: ModelRoleChoice, level: ThinkingLevel | null) =>
+    save((current) => {
+      const withLevel = (item: ModelRoleChoice) =>
+        modelRoleChoiceKey(item) === modelRoleChoiceKey(target)
+          ? { ...item, thinkingLevel: level }
+          : item;
+      return current.primary && modelRoleChoiceKey(current.primary) === modelRoleChoiceKey(target)
+        ? { primary: withLevel(current.primary) }
+        : { backups: current.backups.map(withLevel) };
+    });
   const setPrimary = (choice: ModelRoleChoice | null) =>
     save((current) => ({
       primary: choice,
@@ -350,6 +353,10 @@ export function ModelRoleSettings({
           const name = modelLabel(choice);
           const offset = primary ? 0 : 1;
           const connection = connectionFor(choice);
+          const thinkingLevels = thinkingLevelsFor(choice);
+          const thinkingLabel = choice.thinkingLevel
+            ? thinkingLevelLabel(choice.thinkingLevel)
+            : t`Default`;
           return (
             <li
               key={modelRoleChoiceKey(choice)}
@@ -399,10 +406,39 @@ export function ModelRoleSettings({
                 reopen={reopenFor(isPrimary ? "primary" : index)}
                 onReopened={() => setReopen(null)}
               />
-              {isPrimary && thinkingLevels.length && choice.thinkingLevel ? (
-                <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-body-sm text-muted-foreground">
-                  <Trans>Thinking: {thinkingLevelLabel(choice.thinkingLevel)}</Trans>
-                </span>
+              {thinkingLevels.length ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    aria-label={t`Thinking: ${thinkingLabel} (${name})`}
+                    disabled={busy}
+                    render={
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="rounded-full font-normal text-muted-foreground"
+                      />
+                    }
+                  >
+                    <Trans>Thinking: {thinkingLabel}</Trans>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuRadioGroup
+                      value={choice.thinkingLevel ?? ""}
+                      onValueChange={(value) =>
+                        void setThinking(choice, (value || null) as ThinkingLevel | null)
+                      }
+                    >
+                      <DropdownMenuRadioItem value="">
+                        <Trans>Default</Trans>
+                      </DropdownMenuRadioItem>
+                      {thinkingLevels.map((level) => (
+                        <DropdownMenuRadioItem key={level} value={level}>
+                          {thinkingLevelLabel(level)}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -419,33 +455,6 @@ export function ModelRoleSettings({
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[200px]">
-                  {isPrimary && thinkingLevels.length ? (
-                    <>
-                      <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>
-                          <Trans>Thinking</Trans>
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent>
-                          <DropdownMenuRadioGroup
-                            value={choice.thinkingLevel ?? ""}
-                            onValueChange={(value) =>
-                              void setThinking((value || null) as ThinkingLevel | null)
-                            }
-                          >
-                            <DropdownMenuRadioItem value="">
-                              <Trans>Default</Trans>
-                            </DropdownMenuRadioItem>
-                            {thinkingLevels.map((level) => (
-                              <DropdownMenuRadioItem key={level} value={level}>
-                                {thinkingLevelLabel(level)}
-                              </DropdownMenuRadioItem>
-                            ))}
-                          </DropdownMenuRadioGroup>
-                        </DropdownMenuSubContent>
-                      </DropdownMenuSub>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
                   {rows.length > 1 ? (
                     <>
                       <DropdownMenuItem

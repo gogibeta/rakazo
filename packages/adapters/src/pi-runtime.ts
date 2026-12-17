@@ -84,7 +84,7 @@ import {
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { conversationSessionId, reliableModelStream } from "./pi-runtime-stream.js";
-import { MAX_PARALLEL_SUBAGENTS } from "./pi-runtime-subagent.js";
+import { maxParallelSubagents } from "./pi-runtime-subagent.js";
 import type { ToolCallBudget, ToolHost } from "./pi-runtime-tools.js";
 import {
   agentToolDefinitions,
@@ -347,7 +347,7 @@ export class PiAgentRuntime implements AgentRuntime {
           model: completionModel,
           apiKey,
           nestedAgents,
-          subagentGate: createGate(MAX_PARALLEL_SUBAGENTS),
+          subagentGate: createGate(maxParallelSubagents()),
           toolCallBudget: trackedBudget,
           toolCallSeq: { value: 0 },
           providerToolCallIds: new Map(),

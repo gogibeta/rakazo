@@ -1,4 +1,4 @@
-import { providerQuotaResetAt } from "@rakazo/contracts";
+import { isDrainingModelInstance, providerQuotaResetAt } from "@rakazo/contracts";
 
 /** A model call failed for a reason that should clear on its own, such as an overloaded provider. */
 export class TransientModelError extends Error {
@@ -145,6 +145,17 @@ export function isRetryableProviderUnavailable(error: unknown): boolean {
   ) {
     return false;
   }
+  // Node HTTP/2 teardowns can say "The pending stream has been canceled" before the request is sent;
+  // check them before the generic cancellation filter so transport drops still retry.
+  if (
+    statuses.size === 0 &&
+    !/\babort(?:ed)?\b|\buser cancel|\bcaller cancel/.test(text) &&
+    /err_http2_(?:invalid_session|stream_cancel|goaway_session)|session has been destroyed|pending stream has been canceled/.test(
+      text,
+    )
+  ) {
+    return true;
+  }
   if (
     /\b(abort(?:ed)?|cancel(?:lation|led|ed)?|unauthori[sz]ed|forbidden|permission(?: is)? (?:denied|refused|declined)|access denied|consent(?: is)? (?:required|denied|refused|declined|not granted)|user (?:refused|declined)|invalid api key|invalid credential|(?:expired|revoked|missing) (?:api )?(?:key|credential|token)|(?:api )?(?:key|credential|token) (?:expired|revoked|missing)|authentication (?:failed|failure|denied|expired|invalid)|authorization (?:failed|failure|denied|expired|invalid)|bad request|invalid request|invalid input|invalid argument|context length|model not found|unsupported parameter)\b/.test(
       text,
@@ -180,7 +191,8 @@ export function isRetryableProviderUnavailable(error: unknown): boolean {
   )
     return true;
   if ([...statuses].some((status) => status >= 400 && status < 600)) return false;
-  return /rate.?limit|too many requests|resource.?exhausted|request limit reached|quota|overload|capacity|temporarily unavailable|service unavailable|service is busy|server is busy|try again in a moment|retry[- ](?:after|delay)|server[ _]error|upstream error|an error occurred while processing your request|could not complete this request\. please retry|gateway timeout|timed? out|timeout|connection (?:error|reset|refused)|network[ _]error|max retries exceeded|stream ended without (?:a )?finish[_ ]reason|stream interrupted|incomplete json segment at the end|\bterminated\b|fetch failed|socket hang up|econnreset|econnrefused|etimedout|websocket closed/.test(
+  if (isDrainingModelInstance(text)) return true;
+  return /err_http2_(?:invalid_session|stream_cancel|goaway_session)|session has been destroyed|pending stream has been canceled|rate.?limit|too many requests|resource.?exhausted|request limit reached|quota|overload|capacity|temporarily unavailable|service unavailable|service is busy|server is busy|try again in a moment|retry[- ](?:after|delay)|server[ _]error|upstream error|an error occurred while processing your request|could not complete this request\. please retry|gateway timeout|timed? out|timeout|connection (?:error|reset|refused)|network[ _]error|max retries exceeded|stream ended without (?:a )?finish[_ ]reason|stream interrupted|incomplete json segment at the end|\bterminated\b|fetch failed|socket hang up|econnreset|econnrefused|etimedout|websocket closed/.test(
     text,
   );
 }
