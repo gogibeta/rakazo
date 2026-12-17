@@ -892,7 +892,7 @@ export type MemoryPromptBudget = z.infer<typeof MemoryPromptBudgetSchema>;
 
 /** Every bot and Space keeps its MEMORY.md index; other memory documents can be deleted. */
 export const MEMORY_INDEX_PATH = "MEMORY.md";
-/** Where a bot's memory entries go once their end date passes; people read it, bots never see it. */
+/** Where a bot's memory entries go once their end date passes; kept out of the prompt and read via read_memory_archive. */
 export const MEMORY_ARCHIVE_PATH = "ARCHIVE.md";
 /** What a bot may write to its memory. People can still write more by hand. */
 export const BOT_MEMORY_MAX_BYTES = 4 * 1024;

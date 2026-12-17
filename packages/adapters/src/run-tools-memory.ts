@@ -2,15 +2,16 @@ import { MEMORY_REVISION_CONFLICT_ERROR } from "@rakazo/adapter-kit";
 import {
   HistoryReadInputSchema,
   HistorySearchInputSchema,
+  MEMORY_ARCHIVE_PATH,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import { readHistory, searchHistory } from "@rakazo/db";
-import { sharedMemorySaveError } from "./builtin-tools.js";
+import { ReadMemoryArchiveInputSchema, sharedMemorySaveError } from "./builtin-tools.js";
 import { redactConnectorPayload } from "./connector-safety.js";
 import { MAX_RECALLED_MEMORIES } from "./history-compaction.js";
 import { stampMemoryEntry, userMemoryDate } from "./memory-expiry.js";
-import { editMemory } from "./memory-tools.js";
+import { editMemory, readMemoryArchiveEntries } from "./memory-tools.js";
 import type { RunContext } from "./run-context.js";
 import { isMemoryWriteTainted } from "./run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
@@ -214,6 +215,36 @@ export const memoryTools: ToolHandlers = {
   },
   search_history: readHistoryTool,
   read_history: readHistoryTool,
+  async read_memory_archive(ctx, call) {
+    const { deps, bot, context } = ctx;
+    const parsed = ReadMemoryArchiveInputSchema.safeParse(withoutBlankFields(call.args));
+    if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    const query = parsed.data.query?.trim();
+    const [botArchive, sharedArchive] = await Promise.all([
+      deps.memory.read({ scope: "bot", botId: bot.id, path: MEMORY_ARCHIVE_PATH }, context),
+      deps.memory.read({ scope: "user", path: MEMORY_ARCHIVE_PATH }, context),
+    ]);
+    // Redact complete documents before formatting/truncating so clipping cannot split a secret.
+    const redactDoc = (content: string) => redactSecrets(content, ctx.secrets);
+    const docs = [
+      ...(botArchive.documents[0]
+        ? [{ scope: "bot" as const, content: redactDoc(botArchive.documents[0].content) }]
+        : []),
+      ...(sharedArchive.documents[0]
+        ? [{ scope: "user" as const, content: redactDoc(sharedArchive.documents[0].content) }]
+        : []),
+    ];
+    let result = readMemoryArchiveEntries(docs, query);
+    // Keep the serialized JSON (including escaping and envelope) within the runtime's response budget.
+    for (
+      let cap = 6_000;
+      Buffer.byteLength(JSON.stringify(result), "utf8") > 10_000 && cap >= 1_000;
+      cap = Math.floor(cap / 2)
+    ) {
+      result = readMemoryArchiveEntries(docs, query, cap);
+    }
+    return call.finish(redactConnectorPayload(result, ctx.secrets));
+  },
   async save_memory(ctx, call) {
     const { bot, context } = ctx;
     const { args } = call;

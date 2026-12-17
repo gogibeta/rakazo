@@ -256,6 +256,10 @@ const fleetGroupTargetProperties = {
   group_name: { type: "string", description: "Exact name of the group." },
 };
 
+export const ReadMemoryArchiveInputSchema = z.object({
+  query: z.string().max(500).optional().describe("Optional keywords to filter archived entries."),
+});
+
 export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "generate_image",
@@ -1492,6 +1496,12 @@ export const builtinAgentTools: ConnectorTool[] = [
       },
       required: ["messageId"],
     },
+  },
+  {
+    name: "read_memory_archive",
+    description:
+      "Read ended or archived memory entries (past arrangements, expired rules, old records) when the user asks about the past. Archived entries are no longer active; never treat them as current rules. Pass query to filter by keywords, or omit it to read the archive.",
+    inputSchema: z.toJSONSchema(ReadMemoryArchiveInputSchema, { io: "input" }),
   },
   // Semantic-memory tools: exposed by selectMemoryTools() only when a
   // Space memory provider is configured (`remember` stays), and

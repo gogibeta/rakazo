@@ -70,6 +70,7 @@ export const FRESH_CONTEXT_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
   "recall_memory",
   "save_memory",
   "remember",
+  "read_memory_archive",
   "forget_memory",
   "save_shared_memory",
   "task_catalog",

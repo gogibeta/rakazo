@@ -25,6 +25,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_fleet",
   "read_file",
   "read_history",
+  "read_memory_archive",
   "read_email",
   "search_history",
   "request_takeover",
@@ -157,6 +158,7 @@ export function selectBuiltinToolsForRun(options: {
    * A clean-room reviewer run: it reads only the document it was handed, so anything that would
    * hand back the bot's own earlier work — its past messages, its durable memory — is withheld.
    */
+  memoryArchiveAvailable?: boolean;
   freshContext?: boolean;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
@@ -231,12 +233,14 @@ export function selectBuiltinToolsForRun(options: {
         tool.name !== "call_user") &&
       (options.historyRetrievalEnabled ||
         !["search_history", "read_history"].includes(tool.name)) &&
+      (options.memoryArchiveAvailable || tool.name !== "read_memory_archive") &&
       (!options.freshContext || !FRESH_CONTEXT_EXCLUDED_TOOLS.has(tool.name)) &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
           ![
             "remember",
+            "read_memory_archive",
             "save_shared_memory",
             "save_memory",
             "recall_memory",

@@ -430,6 +430,8 @@ export function describeToolActivity(
   if (toolName === "app_set_default_model") return "Changing the default model";
   if (toolName === "create_child_routine") return `Scheduling routine: ${detail(record.name)}`;
   if (toolName === "remember") return "Saving a note to memory";
+  if (toolName === "read_memory_archive")
+    return record.query ? "Searching memory archive" : "Reading memory archive";
   if (toolName === "save_shared_memory") return `Saving shared memory: ${detail(record.path)}`;
   if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
   if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
