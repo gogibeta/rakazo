@@ -18,6 +18,26 @@ COPY xcapture.c .
 RUN cc -O3 -fPIC -shared -Wall -Wextra -Werror -o librakazo-xcapture.so xcapture.c \
     -lX11 -lXext -lXdamage -lXfixes -lXtst -lpng
 
+FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 AS molipanda-cli-builder
+ARG TARGETARCH
+COPY apt-security.sh /tmp/apt-security.sh
+RUN /tmp/apt-security.sh && rm -f /tmp/apt-security.sh
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates xz-utils \
+  && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+  case "${TARGETARCH:-amd64}" in \
+    amd64) ZIG_ARCH=x86_64 ;; \
+    arm64) ZIG_ARCH=aarch64 ;; \
+    *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+  esac; \
+  curl -fsSL "https://ziglang.org/download/0.14.0/zig-linux-${ZIG_ARCH}-0.14.0.tar.xz" -o /tmp/zig.tar.xz; \
+  tar -xf /tmp/zig.tar.xz -C /usr/local; \
+  ln -s "/usr/local/zig-linux-${ZIG_ARCH}-0.14.0/zig" /usr/local/bin/zig; \
+  rm -f /tmp/zig.tar.xz
+WORKDIR /build
+COPY molipanda-cli.zig .
+RUN zig build-exe molipanda-cli.zig -O ReleaseSmall -fstrip -femit-bin=/build/molipanda-browser
+
 # Google's Linux package signing key, checked by fingerprint, for BROWSER=chrome.
 # Only that key goes into the keyring apt trusts for the Google Chrome
 # repository. Other builds never contact Google; the empty file they get is
@@ -211,7 +231,7 @@ COPY --chmod=755 control.py /usr/local/bin/rakazo-computer-control
 # scrolls; it sends those to older images through its fallback instead.
 LABEL rakazo.control.aimedScroll="1"
 COPY --from=capture-builder /build/librakazo-xcapture.so /usr/local/lib/librakazo-xcapture.so
-COPY --chmod=755 molipanda-cli.py /usr/local/bin/molipanda-browser
+COPY --from=molipanda-cli-builder --chmod=755 /build/molipanda-browser /usr/local/bin/molipanda-browser
 COPY --chmod=755 rakazo-browser /usr/local/bin/rakazo-browser
 COPY --chmod=755 rakazo-focus-or-launch /usr/local/bin/rakazo-focus-or-launch
 COPY --chmod=755 rakazo-page-browser /usr/local/bin/rakazo-page-browser
@@ -233,7 +253,7 @@ COPY --chmod=644 mobile-keyboard.js /usr/share/novnc/mobile-keyboard.js
 COPY --chmod=644 rakazo-local-bin.sh /etc/profile.d/rakazo-local-bin.sh
 # Strip CR so shebangs work even if the build context came from a CRLF checkout.
 RUN ldconfig \
-  && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/molipanda-browser /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser \
+  && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser \
     /usr/local/lib/rakazo/page_secrets.py \
     /etc/rakazo/fluxbox/init /etc/rakazo/fluxbox/apps /etc/rakazo/fluxbox/menu \
     /etc/profile.d/rakazo-local-bin.sh

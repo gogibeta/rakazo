@@ -1,5 +1,7 @@
+mod extract;
+
 use bytes::Bytes;
-use http_body_util::{combinators::BoxBody, BodyExt, Empty, Full};
+use http_body_util::{combinators::BoxBody, BodyExt, Empty, Full, Limited};
 use hyper::body::Incoming;
 use hyper::header::{HeaderName, HeaderValue};
 use hyper::server::conn::http1;
@@ -330,6 +332,59 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+const MAX_EXTRACT_BODY_BYTES: usize = 5 * 1024 * 1024;
+
+async fn handle_extract_html(req: Request<Incoming>) -> Response<RespBody> {
+    if req.method() != Method::POST {
+        return Response::builder()
+            .status(StatusCode::METHOD_NOT_ALLOWED)
+            .body(empty_body())
+            .unwrap();
+    }
+    let collected = match Limited::new(req.into_body(), MAX_EXTRACT_BODY_BYTES)
+        .collect()
+        .await
+    {
+        Ok(c) => c.to_bytes(),
+        Err(_) => {
+            return Response::builder()
+                .status(StatusCode::PAYLOAD_TOO_LARGE)
+                .header("content-type", "application/json; charset=utf-8")
+                .body(full_body(r#"{"error":"payload too large"}"#))
+                .unwrap();
+        }
+    };
+    let parsed: extract::ExtractRequest = match serde_json::from_slice(&collected) {
+        Ok(req) => req,
+        Err(_) => {
+            return Response::builder()
+                .status(StatusCode::BAD_REQUEST)
+                .header("content-type", "application/json; charset=utf-8")
+                .body(full_body(r#"{"error":"invalid json payload"}"#))
+                .unwrap();
+        }
+    };
+    let mode = parsed.mode;
+    let html = parsed.html;
+    let result = match tokio::task::spawn_blocking(move || extract::extract_html(&html, mode)).await {
+        Ok(res) => res,
+        Err(_) => {
+            return Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .header("content-type", "application/json; charset=utf-8")
+                .body(full_body(r#"{"error":"extraction failed"}"#))
+                .unwrap();
+        }
+    };
+    let body = serde_json::to_string(&result).unwrap_or_else(|_| r#"{"title":"Untitled","text":""}"#.to_string());
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("cache-control", "no-store")
+        .header("content-type", "application/json; charset=utf-8")
+        .body(full_body(body))
+        .unwrap()
+}
+
 async fn handle_request(
     req: Request<Incoming>,
     cfg: Arc<Config>,
@@ -357,6 +412,11 @@ async fn handle_request(
             .header("content-type", "application/json; charset=utf-8")
             .body(full_body(body))
             .unwrap());
+    }
+
+    // 1b. Native Rust HTML text/article extractor (offloads jsdom/Readability from Node)
+    if pathname == "/internal/extract-html" {
+        return Ok(handle_extract_html(req).await);
     }
 
     // 2. Reverse proxy /api, /rpc, /health to API container (HTTP + WebSocket)

@@ -170,10 +170,49 @@ function unwrapDuckDuckGoUrl(rawUrl: string): string {
   }
 }
 
+const NATIVE_EXTRACT_TIMEOUT_MS = 2_500;
+
+function nativeExtractEndpoint(): string | undefined {
+  const explicit = process.env.RAKAZO_WEB_PROXY_EXTRACT_URL?.trim();
+  if (explicit) return explicit;
+  if (process.env.RAKAZO_WEB_PROXY_EXTRACT_ENABLED === "1") {
+    return "http://web:5173/internal/extract-html";
+  }
+  return undefined;
+}
+
+async function extractViaNativeProxy(
+  html: string,
+  url: string | undefined,
+  mode: "article" | "plain",
+): Promise<{ title: string; text: string } | null> {
+  const endpoint = nativeExtractEndpoint();
+  if (!endpoint) return null;
+  try {
+    const response = await globalThis.fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ html, url, mode }),
+      signal: AbortSignal.timeout(NATIVE_EXTRACT_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { title?: unknown; text?: unknown };
+    if (typeof data.text !== "string") return null;
+    return {
+      title: typeof data.title === "string" && data.title.trim() ? data.title.trim() : "Untitled",
+      text: data.text,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function extractReadableText(
   html: string,
   url: string,
 ): Promise<{ title: string; text: string }> {
+  const native = await extractViaNativeProxy(html, url, "article");
+  if (native?.text) return native;
   const readable = await extractWithReadability(html, url);
   if (readable) return readable;
   return stripHtmlFallback(html);
@@ -245,6 +284,8 @@ function unseenLinkAddress(link: Element): string | undefined {
 
 /** Visible text of an HTML document: entities decoded, scripts and styles dropped, blocks on lines. */
 export async function htmlToPlainText(html: string): Promise<string> {
+  const native = await extractViaNativeProxy(html, undefined, "plain");
+  if (native) return native.text;
   const { JSDOM } = await import("jsdom");
   // JSDOM runs no scripts and loads nothing unless asked to.
   const { document } = new JSDOM(html).window;
