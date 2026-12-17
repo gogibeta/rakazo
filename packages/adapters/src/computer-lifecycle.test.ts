@@ -2719,9 +2719,8 @@ describe("computer execution leases", () => {
           .mockResolvedValueOnce([{ id: "run-resumed-card" }]),
         computerExecutionLease: {
           updateManyAndReturn: vi.fn().mockResolvedValue(live ? [] : [{ fence: 8 }]),
-          create: vi
-            .fn()
-            .mockRejectedValue(Object.assign(new Error("lease exists"), { code: "P2002" })),
+          findUnique: vi.fn().mockResolvedValue({ id: "lease-1" }),
+          create: vi.fn(),
         },
         run: { aggregate: vi.fn().mockResolvedValue({ _max: { leaseFence: 2 } }) },
       };
@@ -2737,6 +2736,8 @@ describe("computer execution leases", () => {
       });
       if (live) await expect(acquiring).rejects.toBeInstanceOf(ComputerBusyError);
       else await expect(acquiring).resolves.toMatchObject({ runId: "run-resumed-card", fence: 8 });
+      // A held lease is answered without reading the bot's run history.
+      expect(tx.run.aggregate).not.toHaveBeenCalled();
       expect(tx.computerExecutionLease.updateManyAndReturn).toHaveBeenCalledWith({
         where: {
           computerId: "computer-1",

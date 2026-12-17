@@ -706,6 +706,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         token: hostComputer.hostComputerToken,
       }),
     paymentWallet,
+    realtime,
     shutdownSignal: shutdown.signal,
     now,
   });
