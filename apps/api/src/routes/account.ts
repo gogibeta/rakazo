@@ -369,7 +369,6 @@ export function accountRoutes(ctx: RouterContext) {
       const updater = createUpdaterClient({
         updaterUrl: deps.env?.updaterUrl,
         updaterToken: deps.env?.updaterToken,
-        repoUrl: deps.env?.updateRepoUrl,
         revision: deps.env?.gitSha,
       });
       return {

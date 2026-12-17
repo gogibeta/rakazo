@@ -99,65 +99,6 @@ describe("createUpdaterClient", () => {
     expect(run.restart).toBe("recreated");
   });
 
-  it("defaults the plan request to the configured repository on image deployments", async () => {
-    const planBodies: unknown[] = [];
-    const fetchImpl = vi.fn(async (input: string | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/state")) {
-        return jsonResponse({
-          image: "ghcr.io/gogibeta/rakazo/app",
-          currentTag: "edge",
-          previousTag: null,
-          running: false,
-          lastRun: null,
-          checkout: {
-            available: false,
-            commit: null,
-            branch: null,
-            remoteUrl: null,
-            dirty: false,
-            dirtyPaths: [],
-          },
-        });
-      }
-      if (url.endsWith("/plan")) {
-        planBodies.push(JSON.parse(String(init?.body)));
-        return jsonResponse({
-          strategy: "pull",
-          reason: "The official image is current.",
-          currentTag: "edge",
-          previousTag: null,
-          targetTag: "edge",
-          targetCommit: "1111111111111111111111111111111111111111",
-          upToDate: true,
-          checkout: {
-            available: false,
-            commit: null,
-            branch: null,
-            remoteUrl: null,
-            dirty: false,
-            dirtyPaths: [],
-          },
-        });
-      }
-      return jsonResponse({ error: "unexpected" }, 500);
-    });
-    const client = createUpdaterClient({
-      updaterUrl: "http://updater:7092",
-      updaterToken: "token",
-      repoUrl: "https://github.com/gogibeta/rakazo",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-    });
-
-    const check = await client.check({});
-    expect(check.status).toBe("up-to-date");
-    expect(planBodies).toEqual([{ repoUrl: "https://github.com/gogibeta/rakazo", branch: "main" }]);
-
-    const status = await client.status();
-    expect(status.source.repoUrl).toBe("https://github.com/gogibeta/rakazo");
-    expect(status.source.official).toBe(false);
-  });
-
   it("surfaces sidecar refusal messages cleanly", async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({ error: "The server checkout has uncommitted changes." }, 409),

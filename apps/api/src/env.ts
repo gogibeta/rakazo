@@ -191,8 +191,6 @@ export interface AppEnv {
   gitSha: string | undefined;
   updaterUrl?: string;
   updaterToken?: string;
-  /** Repository the in-app updater tracks when the deployment has no git checkout (RAKAZO_UPDATE_REPO_URL). Forks set this to their own repository; unset tracks the official one. */
-  updateRepoUrl?: string;
   /** Oldest client build per kind the API still serves (RAKAZO_MIN_CLIENT_BUILD). */
   minimumClientBuilds?: MinimumClientBuilds;
   /** Browser error reporting, served to the web app at runtime. The DSN is public by design. */
@@ -387,7 +385,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     gitSha: optional(source.GIT_SHA) ?? optional(source.RAKAZO_GIT_SHA),
     updaterUrl: optional(source.RAKAZO_UPDATER_URL),
     updaterToken: optional(source.RAKAZO_UPDATER_TOKEN),
-    updateRepoUrl: optional(source.RAKAZO_UPDATE_REPO_URL),
     minimumClientBuilds: parseMinimumClientBuilds(source.RAKAZO_MIN_CLIENT_BUILD),
     browserMonitoring: browserMonitoringFromEnv(source),
     crispWebsiteId: parseCrispWebsiteId(source.CRISP_WEBSITE_ID),

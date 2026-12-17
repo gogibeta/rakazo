@@ -11,6 +11,7 @@ import {
   DEFAULT_UPDATE_BRANCH,
   isOfficialRepoUrl,
   OFFICIAL_REPO_URL,
+  repoIdentity,
 } from "@rakazo/core";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -27,6 +28,8 @@ interface SidecarCheckout {
 
 interface SidecarState {
   image?: string | null;
+  imageRevision?: string | null;
+  imageSource?: string | null;
   currentTag: string | null;
   previousTag: string | null;
   running: boolean;
@@ -78,6 +81,8 @@ function parseState(raw: unknown): SidecarState {
       : ServerUpdateRunSchema.parse(obj.lastRun);
   return {
     image: asNullableString(obj.image),
+    imageRevision: asNullableString(obj.imageRevision),
+    imageSource: asNullableString(obj.imageSource),
     currentTag: asNullableString(obj.currentTag),
     previousTag: asNullableString(obj.previousTag),
     running: obj.running === true,
@@ -104,8 +109,6 @@ function parsePlan(raw: unknown): SidecarPlan {
 export interface UpdaterClientConfig {
   updaterUrl?: string;
   updaterToken?: string;
-  /** Repository to track when the sidecar reports no checkout remote (image deployments). */
-  repoUrl?: string;
   revision?: string;
   version?: string;
   fetchImpl?: typeof fetch;
@@ -225,18 +228,6 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
     }
   }
 
-  // The sidecar requires an explicit repository and branch on /plan and /apply. Resolve them the
-  // same way status() reports the source: caller input wins, then the checkout's own remote,
-  // then the configured repository (forks), then the official repository.
-  async function resolveRequest(input?: ServerUpdateRequest): Promise<ServerUpdateRequest> {
-    if (input?.repoUrl && input?.branch) return input;
-    const state = parseState(await requestSidecar("/state", "GET"));
-    return {
-      repoUrl: input?.repoUrl ?? state.checkout.remoteUrl ?? config.repoUrl ?? OFFICIAL_REPO_URL,
-      branch: input?.branch ?? state.checkout.branch ?? DEFAULT_UPDATE_BRANCH,
-    };
-  }
-
   return {
     async status(): Promise<ServerUpdateStatus> {
       if (!configured()) {
@@ -247,10 +238,16 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
         );
       }
       const state = parseState(await requestSidecar("/state", "GET"));
-      const repoUrl = state.checkout.remoteUrl ?? config.repoUrl ?? OFFICIAL_REPO_URL;
+      const repoUrl = state.checkout.remoteUrl ?? OFFICIAL_REPO_URL;
       const branch = state.checkout.branch ?? DEFAULT_UPDATE_BRANCH;
       const official = isOfficialRepoUrl(repoUrl);
-      const decision = chooseUpdateStrategy({ official });
+      const decision = chooseUpdateStrategy({
+        official,
+        imageSourceMatchesRepo:
+          state.imageSource !== null &&
+          state.imageSource !== undefined &&
+          repoIdentity(state.imageSource) === repoIdentity(repoUrl),
+      });
       return {
         supported: true,
         unsupportedReason: null,
@@ -260,8 +257,8 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
         strategy: decision.strategy,
         strategyNote: decision.reason,
         version,
-        revision: config.revision ?? state.checkout.commit,
-        commit: state.checkout.commit,
+        revision: config.revision ?? state.checkout.commit ?? state.imageRevision ?? null,
+        commit: state.checkout.commit ?? state.imageRevision ?? null,
         branch,
         remoteUrl: state.checkout.remoteUrl,
         dirty: state.checkout.dirty,
@@ -293,7 +290,7 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
           behindBy: 0,
         };
       }
-      const plan = parsePlan(await requestSidecar("/plan", "POST", await resolveRequest(input)));
+      const plan = parsePlan(await requestSidecar("/plan", "POST", input ?? {}));
       if (plan.strategy === "build" && plan.checkout.dirty) {
         return {
           status: "dirty",
@@ -317,12 +314,7 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
     },
 
     async apply(input?: ServerUpdateRequest): Promise<ServerUpdateRun> {
-      const raw = await requestSidecar(
-        "/apply",
-        "POST",
-        await resolveRequest(input),
-        APPLY_TIMEOUT_MS,
-      );
+      const raw = await requestSidecar("/apply", "POST", input ?? {}, APPLY_TIMEOUT_MS);
       return ServerUpdateRunSchema.parse(raw);
     },
   };

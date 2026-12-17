@@ -159,7 +159,6 @@ export interface RouterDeps {
     /** Optional updater sidecar URL and bearer token for /admin Server Updates. */
     updaterUrl?: string;
     updaterToken?: string;
-    updateRepoUrl?: string;
     phoneCallsEnabled?: boolean;
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;
