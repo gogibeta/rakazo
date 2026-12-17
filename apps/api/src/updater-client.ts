@@ -104,6 +104,8 @@ function parsePlan(raw: unknown): SidecarPlan {
 export interface UpdaterClientConfig {
   updaterUrl?: string;
   updaterToken?: string;
+  /** Repository to track when the sidecar reports no checkout remote (image deployments). */
+  repoUrl?: string;
   revision?: string;
   version?: string;
   fetchImpl?: typeof fetch;
@@ -223,6 +225,18 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
     }
   }
 
+  // The sidecar requires an explicit repository and branch on /plan and /apply. Resolve them the
+  // same way status() reports the source: caller input wins, then the checkout's own remote,
+  // then the configured repository (forks), then the official repository.
+  async function resolveRequest(input?: ServerUpdateRequest): Promise<ServerUpdateRequest> {
+    if (input?.repoUrl && input?.branch) return input;
+    const state = parseState(await requestSidecar("/state", "GET"));
+    return {
+      repoUrl: input?.repoUrl ?? state.checkout.remoteUrl ?? config.repoUrl ?? OFFICIAL_REPO_URL,
+      branch: input?.branch ?? state.checkout.branch ?? DEFAULT_UPDATE_BRANCH,
+    };
+  }
+
   return {
     async status(): Promise<ServerUpdateStatus> {
       if (!configured()) {
@@ -233,7 +247,7 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
         );
       }
       const state = parseState(await requestSidecar("/state", "GET"));
-      const repoUrl = state.checkout.remoteUrl ?? OFFICIAL_REPO_URL;
+      const repoUrl = state.checkout.remoteUrl ?? config.repoUrl ?? OFFICIAL_REPO_URL;
       const branch = state.checkout.branch ?? DEFAULT_UPDATE_BRANCH;
       const official = isOfficialRepoUrl(repoUrl);
       const decision = chooseUpdateStrategy({ official });
@@ -279,7 +293,7 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
           behindBy: 0,
         };
       }
-      const plan = parsePlan(await requestSidecar("/plan", "POST", input ?? {}));
+      const plan = parsePlan(await requestSidecar("/plan", "POST", await resolveRequest(input)));
       if (plan.strategy === "build" && plan.checkout.dirty) {
         return {
           status: "dirty",
@@ -303,7 +317,12 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
     },
 
     async apply(input?: ServerUpdateRequest): Promise<ServerUpdateRun> {
-      const raw = await requestSidecar("/apply", "POST", input ?? {}, APPLY_TIMEOUT_MS);
+      const raw = await requestSidecar(
+        "/apply",
+        "POST",
+        await resolveRequest(input),
+        APPLY_TIMEOUT_MS,
+      );
       return ServerUpdateRunSchema.parse(raw);
     },
   };

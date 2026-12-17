@@ -504,6 +504,7 @@ services:
       # Optional: connect /admin Server Updates to the opt-in updater sidecar on the control network.
       RAKAZO_UPDATER_URL: ${RAKAZO_UPDATER_URL:-}
       RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_TOKEN:-}
+      RAKAZO_UPDATE_REPO_URL: ${RAKAZO_UPDATE_REPO_URL:-}
       SYSTEM_FILES_ROOT:
       VOICE_SUMMARY_MIN_CHARS:
     healthcheck:
