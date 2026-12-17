@@ -154,9 +154,13 @@ describe("the updater compose service", () => {
   });
 
   it("does not let the api container reach the Docker socket to update itself", () => {
+    // The socket stays sidecar-only. The API reaches the sidecar over the control network with
+    // the shared token to proxy /admin Server Updates; it never talks to Docker directly.
     expect(compose.services.api?.volumes ?? []).not.toContain("/var/run/docker.sock");
-    expect(compose.services.api?.environment?.RAKAZO_UPDATER_URL).toBeUndefined();
-    expect(compose.services.api?.environment?.RAKAZO_UPDATER_TOKEN).toBeUndefined();
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal Compose expression
+    expect(compose.services.api?.environment?.RAKAZO_UPDATER_URL).toBe("${RAKAZO_UPDATER_URL:-}");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal Compose expression
+    expect(compose.services.api?.environment?.RAKAZO_UPDATER_TOKEN).toBe("${RAKAZO_UPDATER_TOKEN:-}");
   });
 
   it("passes logging configuration without using env_file", () => {

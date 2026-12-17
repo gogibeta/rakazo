@@ -85,7 +85,7 @@ export function ServerUpdateSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <h2 className="font-medium text-base">
+            <h2 className="font-medium text-body">
               <Trans>Server updates</Trans>
             </h2>
             {data ? (
@@ -94,7 +94,7 @@ export function ServerUpdateSection() {
               </Badge>
             ) : null}
           </div>
-          <p className="text-muted-foreground text-sm">
+          <p className="text-muted-foreground text-label">
             <Trans>
               Check for new releases, apply updates with automatic orphan cleanup, or roll back
               safely.
@@ -130,43 +130,43 @@ export function ServerUpdateSection() {
       </div>
 
       {status.isPending ? (
-        <div className="flex items-center gap-2 text-muted-foreground text-sm">
+        <div className="flex items-center gap-2 text-muted-foreground text-label">
           <Spinner className="size-4" />
           <Trans>Checking updater status...</Trans>
         </div>
       ) : null}
 
       {status.isError && !inProgress ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive text-sm">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive text-label">
           {errorText(status.error, t`Could not reach the updater service.`)}
         </div>
       ) : null}
 
       {data ? (
-        <div className="grid gap-2 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-3">
+        <div className="grid gap-2 rounded-lg bg-muted/40 p-3 text-label sm:grid-cols-3">
           <div>
-            <div className="text-muted-foreground text-xs">
+            <div className="text-muted-foreground text-caption">
               <Trans>Current revision</Trans>
             </div>
-            <div className="font-mono text-xs">{shortSha(data.revision ?? data.commit)}</div>
+            <div className="font-mono text-caption">{shortSha(data.revision ?? data.commit)}</div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">
+            <div className="text-muted-foreground text-caption">
               <Trans>Image tag</Trans>
             </div>
-            <div className="font-mono text-xs">{data.imageTag ?? "local"}</div>
+            <div className="font-mono text-caption">{data.imageTag ?? "local"}</div>
           </div>
           <div>
-            <div className="text-muted-foreground text-xs">
+            <div className="text-muted-foreground text-caption">
               <Trans>Branch</Trans>
             </div>
-            <div className="font-mono text-xs">{data.branch ?? "main"}</div>
+            <div className="font-mono text-caption">{data.branch ?? "main"}</div>
           </div>
         </div>
       ) : null}
 
       {inProgress ? (
-        <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-label">
           <Spinner className="size-4" />
           <Trans>
             Update in progress. Containers are being updated and old orphans removed; this page will
@@ -176,7 +176,7 @@ export function ServerUpdateSection() {
       ) : null}
 
       {checkData && !inProgress ? (
-        <div className="rounded-lg border px-3 py-2 text-sm">
+        <div className="rounded-lg border px-3 py-2 text-label">
           {checkData.status === "up-to-date" ? (
             <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="size-4" />
@@ -190,7 +190,7 @@ export function ServerUpdateSection() {
                 </Trans>
               </div>
               {checkData.reason ? (
-                <p className="text-muted-foreground text-xs">{checkData.reason}</p>
+                <p className="text-muted-foreground text-caption">{checkData.reason}</p>
               ) : null}
             </div>
           ) : (
@@ -203,7 +203,7 @@ export function ServerUpdateSection() {
 
       {lastRun && !inProgress ? (
         <div
-          className={`rounded-lg border px-3 py-2 text-xs ${
+          className={`rounded-lg border px-3 py-2 text-caption ${
             lastRun.ok
               ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300"
               : "border-destructive/30 bg-destructive/5 text-destructive"
@@ -219,7 +219,7 @@ export function ServerUpdateSection() {
       ) : null}
 
       {data && !supported ? (
-        <div className="space-y-2 rounded-lg border bg-muted/20 p-3 text-xs">
+        <div className="space-y-2 rounded-lg border bg-muted/20 p-3 text-caption">
           <div className="flex items-center gap-1.5 font-medium text-foreground">
             <Terminal className="size-3.5" />
             <Trans>One-command host update (auto-cleans old containers &amp; images)</Trans>
@@ -227,7 +227,7 @@ export function ServerUpdateSection() {
           {data.unsupportedReason ? (
             <p className="text-muted-foreground">{data.unsupportedReason}</p>
           ) : null}
-          <pre className="overflow-x-auto rounded bg-background p-2 font-mono text-xs">
+          <pre className="overflow-x-auto rounded bg-background p-2 font-mono text-caption">
             {data.manualCommands.join("\n")}
           </pre>
         </div>
