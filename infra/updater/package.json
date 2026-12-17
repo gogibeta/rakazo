@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "node ../../scripts/build-server.mjs src/index.ts",
+    "build": "node ./build.mjs",
     "start": "node --max-old-space-size=128 dist/index.js",
     "check": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. infra/updater/src"

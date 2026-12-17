@@ -8,12 +8,10 @@ FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66f
 WORKDIR /app
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .pnpmfile.cjs ./
 COPY patches patches
-COPY scripts/build-server.mjs scripts/build-server.mjs
 COPY packages/contracts packages/contracts
 COPY packages/core packages/core
 COPY packages/ui-tokens packages/ui-tokens
 COPY packages/logging packages/logging
-COPY packages/page-kit packages/page-kit
 COPY infra/updater infra/updater
 RUN corepack enable && pnpm install --frozen-lockfile --filter=. --filter="@rakazo/updater..."
 RUN pnpm --filter @rakazo/updater build
