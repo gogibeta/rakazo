@@ -156,17 +156,32 @@ export async function loadAgentMemoryContextWithTaint(
   botId: string,
   context: AdapterContext,
   options?: LoadMemoryOptions,
-): Promise<{ text?: string; tainted: boolean }> {
+): Promise<{ text?: string; tainted: boolean; hasArchive: boolean }> {
   const { today, maxBytes } = resolveLoadOptions(options);
   const stored = await readStoredMemory(memory, botId, context);
+  let archivedNow = false;
+  const markArchived = () => {
+    archivedNow = true;
+  };
   if (today) {
-    await archiveEndedEntries(memory, botId, stored.bot, today, context).catch((error) => {
-      getLogger().warn("archive ended memory entries failed", error);
-    });
+    await archiveEndedEntries(memory, botId, stored.bot, today, context, markArchived).catch(
+      (error) => {
+        getLogger().warn("archive ended memory entries failed", error);
+      },
+    );
   }
+  const hasArchive =
+    archivedNow ||
+    [...stored.bot, ...stored.user].some(
+      (document) => document.path === MEMORY_ARCHIVE_PATH && document.content.trim().length > 0,
+    );
   const documents = promptDocuments(stored, today);
   const { text } = buildAgentMemoryPrompt(documents, maxBytes);
-  return { ...(text === undefined ? {} : { text }), tainted: memoryContextTaintsRun(documents) };
+  return {
+    ...(text === undefined ? {} : { text }),
+    tainted: memoryContextTaintsRun(documents),
+    hasArchive,
+  };
 }
 
 /** Whether anything this run would read back as its own memory was saved after outside content. */
@@ -211,7 +226,9 @@ function promptDocuments(stored: StoredMemory, today?: string): MemoryPromptDocu
         scope: "bot" as const,
         content: today ? splitEndedEntries(document.content, today).current : document.content,
       })),
-    ...stored.user.map((document) => ({ ...document, scope: "user" as const })),
+    ...stored.user
+      .filter((document) => document.path !== MEMORY_ARCHIVE_PATH)
+      .map((document) => ({ ...document, scope: "user" as const })),
   ];
 }
 
@@ -221,6 +238,7 @@ async function archiveEndedEntries(
   documents: StoredDocument[],
   today: string,
   context: AdapterContext,
+  onArchived?: () => void,
 ): Promise<void> {
   const moves = documents
     .filter((document) => document.path !== MEMORY_ARCHIVE_PATH)
@@ -238,6 +256,7 @@ async function archiveEndedEntries(
     },
     context,
   );
+  onArchived?.();
   for (const { document, current } of moves) {
     await memory.commit(
       {

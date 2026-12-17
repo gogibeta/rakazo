@@ -56,6 +56,7 @@ export const BUILTIN_TOOL_NAMES = [
   "generate_video",
   "add_mcp_server",
   "remember",
+  "read_memory_archive",
   "save_shared_memory",
   "web_search",
   "web_fetch",

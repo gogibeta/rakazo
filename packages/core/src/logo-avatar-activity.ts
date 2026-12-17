@@ -69,6 +69,7 @@ const READING_TOOLS = new Set([
   "read_file",
   "web_fetch",
   "read_history",
+  "read_memory_archive",
   "skill_list",
   "skill_read",
 ]);

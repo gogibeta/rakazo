@@ -967,7 +967,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           discoveredPromise,
           loadCurrentTurnImages(deps, turnBlocks, context),
           nonOwnerChatRun || freshContext
-            ? Promise.resolve({ text: "", tainted: false })
+            ? Promise.resolve({ text: "", tainted: false, hasArchive: false })
             : loadAgentMemoryContextWithTaint(deps.memory, bot.id, context, {
                 today: latestEndedDate(deps.now?.() ?? new Date()),
               }),
@@ -990,6 +990,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         // content, so this run starts tainted: nothing a planted note asks for runs unattended. The
         // owner's own edit writes a clean revision and clears it.
         const memoryTainted = memoryLoad.tainted;
+        const memoryArchiveAvailable = memoryLoad.hasArchive;
         const semanticMemoryEnabled = Boolean(semanticMemory) && !nonOwnerChatRun;
         let recalledMemory = "";
         if (recalled) {
@@ -1379,6 +1380,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             // Space reach it by message for now.
             phoneCallsEnabled: deps.phoneCallsEnabled && run.userId === bot.userId,
             historyRetrievalEnabled: contextStrategy !== "current",
+            memoryArchiveAvailable,
             graphicalToolsAllowed,
             pageBrowserAllowed,
             groupId: thread.groupId,
@@ -2219,6 +2221,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                   botId: bot.id,
                   trigger: run.trigger,
                 }),
+                memoryArchiveOffered: tools.some((tool) => tool.name === "read_memory_archive"),
                 userComputer,
               })
                 .filter((instruction): instruction is string => Boolean(instruction))

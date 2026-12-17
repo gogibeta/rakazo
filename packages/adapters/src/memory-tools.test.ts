@@ -1,6 +1,11 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
-import { appendMemoryFact, editMemory, selectMemoryTools } from "./memory-tools.js";
+import {
+  appendMemoryFact,
+  editMemory,
+  readMemoryArchiveEntries,
+  selectMemoryTools,
+} from "./memory-tools.js";
 
 function tool(name: string): ConnectorTool {
   return { name, description: name, inputSchema: { type: "object", properties: {} } };
@@ -158,5 +163,72 @@ describe("editMemory", () => {
   it("lets a save that shrinks oversized memory through", () => {
     const oversized = `${"a".repeat(40)}\n${"b".repeat(40)}\n`;
     expect(editMemory(oversized, "", "bbb", 32)).toEqual({ content: `${"a".repeat(40)}\n` });
+  });
+});
+
+describe("readMemoryArchiveEntries", () => {
+  const botArchive = [
+    "# Archive",
+    "",
+    "## Q3 Customs",
+    "2026-07-01 to 2026-09-30: temporary broker Vega Freight Iberia under VF-2026-Q3.",
+    "2026-08-05: port pass at Algeciras ended 2026-09-15.",
+  ].join("\n");
+
+  it("returns all non-empty archives when query is omitted", () => {
+    const result = readMemoryArchiveEntries([
+      { scope: "bot", content: botArchive },
+      { scope: "user", content: "Old shared rule." },
+    ]);
+    expect(result.truncated).toBeUndefined();
+    expect(result.content).toContain("## Your archive");
+    expect(result.content).toContain("VF-2026-Q3");
+    expect(result.content).toContain("## Shared archive\nOld shared rule.");
+  });
+
+  it("filters entries by keywords and preserves section headings", () => {
+    const result = readMemoryArchiveEntries(
+      [{ scope: "bot", content: botArchive }],
+      "customs VF-2026-Q3",
+    );
+    expect(result.content).toContain("## Q3 Customs");
+    expect(result.content).toContain("Vega Freight Iberia");
+    expect(result.content).not.toContain("Algeciras");
+  });
+
+  it("tells the caller to retry without a query when nothing matches", () => {
+    const result = readMemoryArchiveEntries([{ scope: "bot", content: botArchive }], "unmatched");
+    expect(result.content).toBe("");
+    expect(result.note).toContain("without a query");
+  });
+
+  it("truncates oversized archives from the tail, keeping headings and top-scoring matches", () => {
+    const multi = [
+      `Low match with alpha only. ${"z".repeat(80)}`,
+      "Best match with alpha beta gamma.",
+    ].join("\n");
+    const result = readMemoryArchiveEntries(
+      [{ scope: "bot", content: multi }],
+      "alpha beta gamma delta",
+      90,
+    );
+    expect(result.truncated).toBe(true);
+    expect(result.content).toContain("## Your archive");
+    expect(result.content).toContain("Best match with alpha beta gamma.");
+    expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(90);
+  });
+
+  it("matches hashtag notes and unspaced CJK queries", () => {
+    const archive = [
+      "# Archive",
+      "#urgent Hold billing emails until Friday.",
+      "Q3临时报关行是织女星货运，合同号VF-2026-Q3。",
+    ].join("\n");
+    expect(
+      readMemoryArchiveEntries([{ scope: "bot", content: archive }], "billing").content,
+    ).toContain("#urgent Hold billing emails");
+    expect(
+      readMemoryArchiveEntries([{ scope: "bot", content: archive }], "上季度的报关行").content,
+    ).toContain("织女星货运");
   });
 });
