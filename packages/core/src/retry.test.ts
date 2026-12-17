@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { abortableDelay, deadlineSignal, retry } from "./index.js";
+import { abortableDelay, deadlineSignal, pollUntil, retry, WakeLatch } from "./index.js";
 
 describe("retry", () => {
   it("returns the first success without waiting", async () => {
@@ -151,5 +151,41 @@ describe("deadlineSignal", () => {
     const signal = deadlineSignal(5);
     await abortableDelay(50, signal);
     expect(signal.aborted).toBe(true);
+  });
+});
+
+describe("pollUntil with WakeLatch", () => {
+  it("looks again as soon as it is woken during a wait", async () => {
+    vi.useFakeTimers();
+    const wake = new WakeLatch();
+    const check = vi.fn(() => check.mock.calls.length === 2);
+    const result = pollUntil(check, {
+      intervalMs: 60_000,
+      timeoutMs: Number.POSITIVE_INFINITY,
+      wake,
+      waitingFor: "the answer",
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(check).toHaveBeenCalledOnce();
+    wake.wake();
+    await expect(result).resolves.toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not sleep through a wake that lands while a look is running", async () => {
+    vi.useFakeTimers();
+    const wake = new WakeLatch();
+    const check = vi.fn(() => {
+      if (check.mock.calls.length === 1) wake.wake();
+      return check.mock.calls.length === 2;
+    });
+    const result = pollUntil(check, {
+      intervalMs: 60_000,
+      timeoutMs: Number.POSITIVE_INFINITY,
+      wake,
+      waitingFor: "the answer",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(result).resolves.toBe(true);
   });
 });

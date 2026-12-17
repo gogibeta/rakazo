@@ -829,6 +829,12 @@ export async function acquireDedicatedScreenLeaseFence(
       };
     }
 
+    // The row is another run's unexpired lease; only a computer's first lease needs the fence.
+    const held = await tx.computerExecutionLease.findUnique({
+      where: { computerId_botId: { computerId: input.computerId, botId: input.botId } },
+      select: { id: true },
+    });
+    if (held) throw new ComputerBusyError();
     const history = await tx.run.aggregate({
       where: { botId: input.botId },
       _max: { leaseFence: true },

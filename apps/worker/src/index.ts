@@ -276,6 +276,7 @@ async function main() {
       },
     ),
     paymentWallet,
+    realtime,
     shutdownSignal: shutdown.signal,
   });
 

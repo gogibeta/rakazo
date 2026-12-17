@@ -1,4 +1,4 @@
-import { abortableDelay } from "./async.js";
+import { abortableDelay, anySignal } from "./async.js";
 import { isRetryableError, retryDelayMs } from "./retry-policy.js";
 
 const BACKOFF_BASE_MS = 250;
@@ -52,4 +52,68 @@ function retryWaitMs(options: RetryOptions, attempt: number, error: unknown): nu
   if (typeof delayMs === "number") return delayMs;
   if (typeof delayMs === "function") return delayMs(attempt, error);
   return delayMs[Math.min(attempt, delayMs.length - 1)] ?? 0;
+}
+
+export interface PollOptions {
+  /** Wait between looks: a fixed interval or a function of the 1-based look count. */
+  intervalMs: number | ((looks: number) => number);
+  /** Total time budget before timing out. */
+  timeoutMs: number;
+  /** Ends a wait early; `pollUntil` then rejects with the signal's reason. */
+  signal?: AbortSignal;
+  /** Ends a wait early to look again at once, such as when a change is signalled. */
+  wake?: WakeLatch;
+}
+
+/**
+ * Lets a signal end a poll's wait between looks. A wake that lands while a look is running
+ * ends the next wait at once, so a change made during the look is never slept through.
+ */
+export class WakeLatch {
+  private woken = false;
+  private current: AbortController | undefined;
+
+  wake(): void {
+    this.woken = true;
+    this.current?.abort();
+  }
+
+  async wait(delayMs: number, signal?: AbortSignal): Promise<void> {
+    if (!this.woken) {
+      const local = new AbortController();
+      this.current = local;
+      await abortableDelay(delayMs, signal ? anySignal([signal, local.signal]) : local.signal);
+      this.current = undefined;
+    }
+    this.woken = false;
+  }
+}
+
+type Found<T> = Exclude<T, false | null | undefined>;
+
+export async function pollUntil<T>(
+  check: () => T | Promise<T>,
+  options: PollOptions & { waitingFor: string },
+): Promise<Found<T>>;
+export async function pollUntil<T, R>(
+  check: () => T | Promise<T>,
+  options: PollOptions & { onTimeout: () => R },
+): Promise<Found<T> | R>;
+export async function pollUntil<T, R>(
+  check: () => T | Promise<T>,
+  options: PollOptions & { waitingFor?: string; onTimeout?: () => R },
+): Promise<Found<T> | R> {
+  const { intervalMs, timeoutMs, signal, onTimeout, wake } = options;
+  const deadline = Date.now() + timeoutMs;
+  for (let looks = 1; ; looks += 1) {
+    const value = await check();
+    if (value) return value as Found<T>;
+    if (Date.now() >= deadline) {
+      if (onTimeout) return onTimeout();
+      throw new Error(`Timed out after ${timeoutMs} ms waiting for ${options.waitingFor}`);
+    }
+    const delayMs = typeof intervalMs === "number" ? intervalMs : intervalMs(looks);
+    await (wake ? wake.wait(delayMs, signal) : abortableDelay(delayMs, signal));
+    signal?.throwIfAborted();
+  }
 }

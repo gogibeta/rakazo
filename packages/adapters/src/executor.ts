@@ -546,7 +546,6 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
       const lease: RunLeaseState = {
         valid: true,
         completed: false,
-        lastCheckAt: 0,
         retainComputer: false,
       };
       const computerUse: RunComputerUseState = {

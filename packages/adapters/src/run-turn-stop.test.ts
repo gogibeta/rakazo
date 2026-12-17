@@ -1,5 +1,7 @@
 import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import { runLeaseTopic } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InMemoryRealtimeFanout } from "./realtime.js";
 import type { RunContext } from "./run-context.js";
 import { createReplyState } from "./run-progress.js";
 import { consumeRunEvents, createProgressHeartbeat } from "./run-turn.js";
@@ -11,7 +13,17 @@ vi.mock("./run-lifecycle.js", async (actual) => ({
 }));
 
 // Stop marks the run cancelled in the database, possibly from another server.
-async function context(row: { status: string }, options: { scripted?: boolean } = {}) {
+class SignalledRealtime extends InMemoryRealtimeFanout {
+  override describe() {
+    return { ...super.describe(), capabilities: { distributed: true, push: true } };
+  }
+}
+
+async function context(
+  row: { status: string },
+  options: { scripted?: boolean; signalled?: boolean } = {},
+) {
+  const realtime = options.signalled ? new SignalledRealtime() : undefined;
   const findUnique = vi.fn(async () => ({
     ...row,
     leaseOwner: "worker-1",
@@ -30,6 +42,7 @@ async function context(row: { status: string }, options: { scripted?: boolean } 
       },
     },
     events: { append: vi.fn(), finalizeRun: vi.fn() },
+    realtime,
   };
   const run = {
     id: "run-1",
@@ -53,7 +66,7 @@ async function context(row: { status: string }, options: { scripted?: boolean } 
     state: {
       reply,
       approval: { pausePending: false },
-      lease: { valid: true, lastCheckAt: 0 },
+      lease: { valid: true },
       computerUse: {},
       toolCallStreak: {},
       toolCallWindow: [],
@@ -71,7 +84,8 @@ async function context(row: { status: string }, options: { scripted?: boolean } 
     secrets: [],
     scripted: options.scripted ?? true,
   } as unknown as RunContext;
-  return { ctx, findUnique };
+  const signal = () => realtime?.publish(runLeaseTopic(run.id), "");
+  return { ctx, findUnique, signal };
 }
 
 /** A call that streams nothing until it finishes, or until the run's signal aborts it. */
@@ -379,5 +393,84 @@ describe("consumeRunEvents and Stop", () => {
     finishRequeue?.();
     await vi.advanceTimersByTimeAsync(0);
     expect(ctx.abortController.signal.aborted).toBe(false);
+  });
+});
+
+describe("consumeRunEvents with database lease signals", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("aborts a quiet model call as soon as Stop is signalled", async () => {
+    const row = { status: "running" };
+    const { ctx, signal } = await context(row, { signalled: true });
+    let outcome: string | undefined;
+    async function* runtime(): AsyncIterable<AgentRuntimeEvent> {
+      yield { type: "thinking", active: true };
+      row.status = "cancelled";
+      void signal();
+      outcome = await quietCall(ctx, 60_000);
+      yield { type: "text", text: "late reply" };
+      yield { type: "done", text: "late reply" };
+    }
+    const consumed = consumeRunEvents(ctx, runtime());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome).toBe("aborted");
+    await expect(consumed).resolves.toBe(true);
+    expect(ctx.state.reply.assembled).toBe("");
+  });
+
+  it("reads the run once on start and then only when signalled", async () => {
+    const { ctx, findUnique, signal } = await context({ status: "running" }, { signalled: true });
+    let outcome: string | undefined;
+    async function* runtime(): AsyncIterable<AgentRuntimeEvent> {
+      yield { type: "thinking", active: true };
+      outcome = await quietCall(ctx, 120_000);
+      yield { type: "text", text: "Done." };
+      yield { type: "done", text: "Done." };
+    }
+    const consumed = consumeRunEvents(ctx, runtime());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(findUnique).toHaveBeenCalledOnce();
+    await signal();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(consumed).resolves.toBe(false);
+    expect(outcome).toBe("finished");
+    expect(ctx.abortController.signal.aborted).toBe(false);
+    expect(findUnique).toHaveBeenCalledTimes(2);
+    await signal();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads again after a read in flight when another change is signalled", async () => {
+    const row = { status: "running" };
+    const { ctx, findUnique, signal } = await context(row, { signalled: true });
+    let releaseRead!: () => void;
+    const readInFlight = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    async function* runtime(): AsyncIterable<AgentRuntimeEvent> {
+      yield { type: "thinking", active: true };
+      await vi.advanceTimersByTimeAsync(0);
+      findUnique.mockImplementationOnce(async () => {
+        await readInFlight;
+        return { status: "running", leaseOwner: "worker-1", leaseFence: 1, checkpoint: null };
+      });
+      await signal();
+      row.status = "cancelled";
+      await signal();
+      releaseRead();
+      await quietCall(ctx, 60_000);
+      yield { type: "done", text: "late" };
+    }
+    const consumed = consumeRunEvents(ctx, runtime());
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(consumed).resolves.toBe(true);
+    expect(ctx.abortController.signal.aborted).toBe(true);
+    expect(findUnique).toHaveBeenCalledTimes(3);
   });
 });
