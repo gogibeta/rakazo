@@ -79,7 +79,13 @@ describe("command output", () => {
       toCommit: latestCommit,
       steps: [],
     });
-    expect(execFile.mock.calls.every(([command]) => command === "git")).toBe(true);
+    expect(
+      execFile.mock.calls.every(
+        ([command, args]) =>
+          command === "git" ||
+          (command === "docker" && args?.[0] === "image" && args?.[1] === "inspect"),
+      ),
+    ).toBe(true);
   });
 
   it("retains the peeled commit of an annotated release before the diagnostic tail", async () => {
