@@ -91,6 +91,7 @@ EOF
 egress_rules_v4() {
   local cidr
   printf 'INPUT -i %s+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n' "$BRIDGE_PREFIX"
+  printf 'INPUT -i %s+ -p tcp --dport 8765 -j ACCEPT\n' "$BRIDGE_PREFIX"
   printf 'INPUT -i %s+ -j DROP\n' "$BRIDGE_PREFIX"
   printf 'DOCKER-USER -i %s+ -o %s+ -j RETURN\n' "$BRIDGE_PREFIX" "$BRIDGE_PREFIX"
   while IFS= read -r cidr; do
@@ -101,6 +102,7 @@ egress_rules_v4() {
 egress_rules_v6() {
   local cidr
   printf 'INPUT -i %s+ -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n' "$BRIDGE_PREFIX"
+  printf 'INPUT -i %s+ -p tcp --dport 8765 -j ACCEPT\n' "$BRIDGE_PREFIX"
   printf 'INPUT -i %s+ -j DROP\n' "$BRIDGE_PREFIX"
   printf 'DOCKER-USER -i %s+ -o %s+ -j RETURN\n' "$BRIDGE_PREFIX" "$BRIDGE_PREFIX"
   while IFS= read -r cidr; do

@@ -355,7 +355,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       name,
       result,
     );
-    if (ctx.providers.decisions && result && typeof result === "object") {
+    if (ctx.providers?.decisions && result && typeof result === "object") {
       const record = result as Record<string, unknown>;
       const goal =
         typeof args.query === "string" && args.query.trim()
@@ -370,8 +370,8 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       if (rawSnapshot) {
         if (name === "browser_snapshot") {
           const suggestion = await selectBrowserActionWithDecision(
-            ctx.providers.decisions.provider,
-            ctx.providers.decisions.model,
+            ctx.providers?.decisions.provider,
+            ctx.providers?.decisions.model,
             {
               goal,
               url: typeof record.url === "string" ? record.url : "",
@@ -382,8 +382,8 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
           if (suggestion) record.decisionSuggestion = suggestion;
         }
         const screen = await screenUntrustedContentWithDecision(
-          ctx.providers.decisions.provider,
-          ctx.providers.decisions.model,
+          ctx.providers?.decisions.provider,
+          ctx.providers?.decisions.model,
           rawSnapshot,
           typeof record.url === "string" ? record.url : undefined,
           context,
@@ -398,8 +398,8 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
         if (screen.flagged) record.injectionFlagged = true;
         if (ctx.state.screen.unchangedVisualStreak.count >= 2) {
           const loopCheck = await evaluateLoopProgressWithDecision(
-            ctx.providers.decisions.provider,
-            ctx.providers.decisions.model,
+            ctx.providers?.decisions.provider,
+            ctx.providers?.decisions.model,
             {
               goal,
               unchangedStreak: ctx.state.screen.unchangedVisualStreak.count,
@@ -413,8 +413,8 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
         if (nextSnapshot.length > 8_000) {
           const pruned = await pruneToolOutputAtAdmission(nextSnapshot, {
             goal,
-            decision: ctx.providers.decisions.provider,
-            model: ctx.providers.decisions.model,
+            decision: ctx.providers?.decisions.provider,
+            model: ctx.providers?.decisions.model,
             context,
           }).catch(() => ({ text: nextSnapshot, pruned: false }));
           if (pruned.pruned) {
@@ -620,14 +620,14 @@ export const computerTools: ToolHandlers = {
         output: commandOutput(redacted, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
       });
       if (
-        ctx.providers.decisions &&
+        ctx.providers?.decisions &&
         typeof redacted.stdout === "string" &&
         redacted.stdout.length > 8_000
       ) {
         const pruned = await pruneToolOutputAtAdmission(redacted.stdout, {
           goal: `Keep key output and errors for command: ${command.slice(0, 200)}`,
-          decision: ctx.providers.decisions.provider,
-          model: ctx.providers.decisions.model,
+          decision: ctx.providers?.decisions.provider,
+          model: ctx.providers?.decisions.model,
           context,
         }).catch(() => ({ text: redacted.stdout, pruned: false }));
         if (pruned.pruned) {

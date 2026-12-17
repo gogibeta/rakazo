@@ -150,6 +150,30 @@ describe("graphical computer spec", () => {
     expect(options.HostConfig.NetworkMode).toBe("rakazo_default");
   });
 
+  it("passes the MoliPanda endpoint and token into computers when configured", () => {
+    const previousUrl = process.env.MOLIPANDA_URL;
+    const previousToken = process.env.MOLIPANDA_MCP_TOKEN;
+    process.env.MOLIPANDA_URL = "http://172.19.0.1:8765";
+    process.env.MOLIPANDA_MCP_TOKEN = "test-token";
+    try {
+      const options = containerCreateOptions({
+        name: "rakazo-bot-moli",
+        image: COMPUTER_IMAGE,
+        botId: "moli",
+        spaceId: "ws",
+        homePath: "/var/rakazo/homes/moli",
+        networkMode: "rakazo_default",
+      });
+      expect(options.Env).toContain("MOLIPANDA_URL=http://172.19.0.1:8765");
+      expect(options.Env).toContain("MOLIPANDA_MCP_TOKEN=test-token");
+    } finally {
+      if (previousUrl === undefined) delete process.env.MOLIPANDA_URL;
+      else process.env.MOLIPANDA_URL = previousUrl;
+      if (previousToken === undefined) delete process.env.MOLIPANDA_MCP_TOKEN;
+      else process.env.MOLIPANDA_MCP_TOKEN = previousToken;
+    }
+  });
+
   it("still publishes host ports when NetworkMode is a per-bot isolated network", () => {
     const networkMode = computerNetworkNameFor("bot_isolation");
     const options = containerCreateOptions({

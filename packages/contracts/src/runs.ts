@@ -67,7 +67,9 @@ const PROVIDER_QUOTA_MIN_RESET_MS = 60 * 60_000;
  * copy the response's `X-RateLimit-Reset` (an epoch in seconds or milliseconds) or `Retry-After`
  * (seconds) headers into the error body, which is all a model runtime passes on.
  */
-export function providerQuotaResetAt(text: string, now = Date.now()): number | undefined {
+const MAX_DATE_TIMESTAMP_MS = 8_640_000_000_000_000;
+
+export function providerRateLimitResetAt(text: string, now = Date.now()): number | undefined {
   const epoch = text.match(/\bx-ratelimit-reset\\?"?\s*[:=]\s*\\?"?(\d{10,13})(?!\d)/i)?.[1];
   const delay = text.match(/\bretry-after\\?"?\s*[:=]\s*\\?"?(\d+)(?![\d.])/i)?.[1];
   const resetAt = epoch
@@ -75,6 +77,18 @@ export function providerQuotaResetAt(text: string, now = Date.now()): number | u
     : delay
       ? now + Number(delay) * 1000
       : undefined;
+  return resetAt !== undefined && resetAt > now && resetAt <= MAX_DATE_TIMESTAMP_MS
+    ? resetAt
+    : undefined;
+}
+
+/** A retiring model server can request another instance without returning an HTTP status. */
+export function isDrainingModelInstance(text: string): boolean {
+  return /instance is draining[;,.:]? retry against the next instance/i.test(text);
+}
+
+export function providerQuotaResetAt(text: string, now = Date.now()): number | undefined {
+  const resetAt = providerRateLimitResetAt(text, now);
   return resetAt !== undefined && resetAt - now > PROVIDER_QUOTA_MIN_RESET_MS ? resetAt : undefined;
 }
 

@@ -66,12 +66,7 @@ import {
   isRakazoContainer,
   managedContainer,
 } from "./identity.js";
-import {
-  withBotLifecycleLock,
-  withComputerScreenLock,
-  withRamAdmissionLock,
-  withSpaceComputerLock,
-} from "./locks.js";
+import { withBotLifecycleLock, withRamAdmissionLock, withSpaceComputerLock } from "./locks.js";
 import {
   computerNetworkName,
   ensureBotNetwork,
@@ -91,6 +86,7 @@ import {
   ensureManagedScreen,
   managedScreen,
   setInteractiveScreen,
+  withComputerScreenLock,
 } from "./screens.js";
 import {
   assertInsideWorkspace,
@@ -846,6 +842,7 @@ app.get("/computers/:id/files", async (c) => {
       // must not let a profile without a shell of its own read what is beyond the root.
       const result = await runContainerCommand(container, [
         "python3",
+        "-I",
         "-c",
         workspaceReadScript(),
         WORKSPACE_ROOT,
@@ -874,6 +871,7 @@ app.get("/computers/:id/files", async (c) => {
     ].join("\n");
     const result = await runContainerCommand(container, [
       "python3",
+      "-I",
       "-c",
       script,
       target,
@@ -970,6 +968,7 @@ app.post("/computers/:id/screen-mode", async (c) => {
           } else {
             delete slot.controlled;
             delete slot.controlToken;
+            if (slot.idleAt !== undefined) slot.idleAt = Date.now();
           }
         }
       }
