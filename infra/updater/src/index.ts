@@ -221,11 +221,14 @@ export function createUpdaterApp(
     try {
       const tags = readTagState(await readEnvFile());
       const checkout = await readCheckout();
+      const identity = await readImageIdentity(tags.currentTag);
       return c.json({
         deployDir: config.deployDir,
         composeFiles: config.composeFiles,
         image: config.image,
         imageRef: imageRef(config.image, tags.currentTag),
+        imageRevision: identity.revision,
+        imageSource: identity.source,
         running,
         lastRun,
         ...tags,
@@ -242,7 +245,7 @@ export function createUpdaterApp(
       const request = parseRequest(await body(c.req.raw));
       const work = (async () => {
         const tags = readTagState(await readEnvFile());
-        const decision = chooseUpdateStrategy(request);
+        const { decision, identity } = await decideStrategy(request, tags.currentTag);
         const checkout = await readCheckout();
         if (decision.strategy === "build") {
           const targetCommit = await resolveRemoteHead(request);
@@ -254,6 +257,23 @@ export function createUpdaterApp(
             targetTag: null as string | null,
             targetCommit,
             upToDate: upToDateForBuild(tags.currentTag, checkout.commit, targetCommit),
+            checkout,
+          };
+        }
+        if (!request.official) {
+          // A fork that publishes its own images tracks its branch head, not releases: the
+          // per-commit image tag is the exact target, and the running image's revision label
+          // says whether that head is already deployed.
+          const targetCommit = await resolveRemoteHead(request);
+          const currentCommit = checkout.commit ?? identity.revision;
+          return {
+            strategy: decision.strategy,
+            reason: decision.reason,
+            currentTag: tags.currentTag,
+            previousTag: tags.previousTag,
+            targetTag: commitImageTag(targetCommit),
+            targetCommit,
+            upToDate: currentCommit !== null && currentCommit === targetCommit,
             checkout,
           };
         }
@@ -473,6 +493,47 @@ export function createUpdaterApp(
     return commit;
   }
 
+  /**
+   * The running image names its own source commit and repository in its OCI labels. On an image
+   * deployment there is no checkout to ask, so the labels are how the sidecar knows what is
+   * deployed and whether the tracked repository is the one publishing that image.
+   */
+  async function readImageIdentity(currentTag: string) {
+    const result = await run(
+      "docker",
+      [
+        "image",
+        "inspect",
+        imageRef(config.image, currentTag),
+        "--format",
+        "{{json .Config.Labels}}",
+      ],
+      { cwd: config.deployDir, timeoutMs: 30_000 },
+    );
+    if (!result.ok) return { revision: null as string | null, source: null as string | null };
+    try {
+      const labels = JSON.parse(result.stdout) as Record<string, unknown>;
+      const revision = labels["org.opencontainers.image.revision"];
+      const source = labels["org.opencontainers.image.source"];
+      return {
+        revision: typeof revision === "string" && isGitCommit(revision) ? revision : null,
+        source: typeof source === "string" ? source : null,
+      };
+    } catch {
+      return { revision: null, source: null };
+    }
+  }
+
+  async function decideStrategy(
+    request: { repoUrl: string; official: boolean },
+    currentTag: string,
+  ) {
+    const identity = await readImageIdentity(currentTag);
+    const imageSourceMatchesRepo =
+      identity.source !== null && repoIdentity(identity.source) === repoIdentity(request.repoUrl);
+    return { decision: chooseUpdateStrategy({ ...request, imageSourceMatchesRepo }), identity };
+  }
+
   /** A fork is current only when its checkout is on the remote head *and* that build is deployed. */
   function upToDateForBuild(
     currentTag: string,
@@ -484,9 +545,10 @@ export function createUpdaterApp(
   }
 
   async function apply(request: { repoUrl: string; branch: string; official: boolean }) {
-    const decision = chooseUpdateStrategy(request);
     const tags = readTagState(await readEnvFile());
+    const { decision, identity } = await decideStrategy(request, tags.currentTag);
     const checkout = await readCheckout();
+    const currentCommit = checkout.commit ?? identity.revision;
 
     if (decision.strategy === "build") {
       if (!checkout.present) {
@@ -514,7 +576,13 @@ export function createUpdaterApp(
     let targetTag: string | null = null;
     let targetCommit: string | null = null;
     let releaseTag: string | null = null;
-    if (decision.strategy === "pull") {
+    if (decision.strategy === "pull" && !request.official) {
+      targetCommit = await resolveRemoteHead(request);
+      targetTag = commitImageTag(targetCommit);
+      if (currentCommit !== null && currentCommit === targetCommit) {
+        return rememberRun(upToDateRecord(request, tags.currentTag, "pull", targetCommit));
+      }
+    } else if (decision.strategy === "pull") {
       const target = await resolveRelease(request.repoUrl);
       targetTag = target.imageTag;
       targetCommit = target.commit;
@@ -549,7 +617,7 @@ export function createUpdaterApp(
         fromTag: tags.currentTag,
         originalPreviousTag: tags.previousTag,
         toTag: targetTag,
-        fromCommit: checkout.commit,
+        fromCommit: currentCommit,
         fromBranch: checkout.branch,
         toCommit: targetCommit,
         restoreRemoteUrl:

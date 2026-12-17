@@ -212,6 +212,44 @@ describe("updater orchestration", () => {
     expect((await first).status).toBe(200);
   });
 
+  it("plans a fork pull from the running image labels on an image deployment", async () => {
+    const fixture = await deployment("RAKAZO_IMAGE_TAG=edge\n");
+    const fork = "https://github.com/example/fork";
+    const labels = (revision: string) =>
+      JSON.stringify({
+        "org.opencontainers.image.revision": revision,
+        "org.opencontainers.image.source": fork,
+      });
+    const run: UpdaterCommandRunner = async (command, args) => {
+      if (command === "docker" && args[0] === "image") return ok(labels(currentCommit));
+      if (args.includes("ls-remote")) return ok(`${currentCommit}\trefs/heads/main\n`);
+      return ok();
+    };
+    const subject = createUpdaterApp(fixture.config, { run });
+    const current = await request(subject, "/plan", { repoUrl: fork, branch: "main" });
+    expect(current.status).toBe(200);
+    await expect(current.json()).resolves.toMatchObject({
+      strategy: "pull",
+      targetTag: `sha-${currentCommit}`,
+      targetCommit: currentCommit,
+      upToDate: true,
+    });
+
+    const ahead: UpdaterCommandRunner = async (command, args) => {
+      if (command === "docker" && args[0] === "image") return ok(labels(currentCommit));
+      if (args.includes("ls-remote")) return ok(`${targetCommit}\trefs/heads/main\n`);
+      return ok();
+    };
+    const aheadSubject = createUpdaterApp(fixture.config, { run: ahead });
+    const available = await request(aheadSubject, "/plan", { repoUrl: fork, branch: "main" });
+    await expect(available.json()).resolves.toMatchObject({
+      strategy: "pull",
+      targetTag: `sha-${targetCommit}`,
+      targetCommit,
+      upToDate: false,
+    });
+  });
+
   it("restores the previous remote when a fork update fails after repointing it", async () => {
     const fixture = await deployment();
     await mkdir(path.join(fixture.deployDir, ".git"));
@@ -296,6 +334,7 @@ describe("updater orchestration", () => {
     const run: UpdaterCommandRunner = async (command, args, options) => {
       calls.push({ command, args, env: options.env });
       if (command === "git") return ok(`${targetCommit}\trefs/tags/v1.1.0\n`);
+      if (args[0] === "image" && args[1] === "inspect") return ok("{}");
       if (args.includes("pull")) return ok("pulled");
       upCalls += 1;
       return upCalls === 1 ? failed("api did not become healthy") : ok("restored");

@@ -233,14 +233,25 @@ export interface StrategyDecision {
 }
 
 /**
- * Only the official repository has published images. A fork has to be built where it is deployed,
- * which is minutes rather than seconds, so the choice is stated rather than guessed at call sites.
+ * Published images make an update a download; building is the fallback for a fork that publishes
+ * none. A fork counts as publishing when the running image's own source label names the tracked
+ * repository, which the caller verifies from the image rather than trusting configuration.
  */
-export function chooseUpdateStrategy(input: { official: boolean }): StrategyDecision {
+export function chooseUpdateStrategy(input: {
+  official: boolean;
+  imageSourceMatchesRepo?: boolean;
+}): StrategyDecision {
   if (input.official) {
     return {
       strategy: "pull",
       reason: "Official releases are published as images, so the update is a download and restart.",
+    };
+  }
+  if (input.imageSourceMatchesRepo) {
+    return {
+      strategy: "pull",
+      reason:
+        "This repository publishes the running image, so the update is a download and restart.",
     };
   }
   return {

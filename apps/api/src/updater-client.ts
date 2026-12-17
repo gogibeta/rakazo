@@ -11,6 +11,7 @@ import {
   DEFAULT_UPDATE_BRANCH,
   isOfficialRepoUrl,
   OFFICIAL_REPO_URL,
+  repoIdentity,
 } from "@rakazo/core";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -27,6 +28,8 @@ interface SidecarCheckout {
 
 interface SidecarState {
   image?: string | null;
+  imageRevision?: string | null;
+  imageSource?: string | null;
   currentTag: string | null;
   previousTag: string | null;
   running: boolean;
@@ -78,6 +81,8 @@ function parseState(raw: unknown): SidecarState {
       : ServerUpdateRunSchema.parse(obj.lastRun);
   return {
     image: asNullableString(obj.image),
+    imageRevision: asNullableString(obj.imageRevision),
+    imageSource: asNullableString(obj.imageSource),
     currentTag: asNullableString(obj.currentTag),
     previousTag: asNullableString(obj.previousTag),
     running: obj.running === true,
@@ -236,7 +241,13 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
       const repoUrl = state.checkout.remoteUrl ?? OFFICIAL_REPO_URL;
       const branch = state.checkout.branch ?? DEFAULT_UPDATE_BRANCH;
       const official = isOfficialRepoUrl(repoUrl);
-      const decision = chooseUpdateStrategy({ official });
+      const decision = chooseUpdateStrategy({
+        official,
+        imageSourceMatchesRepo:
+          state.imageSource !== null &&
+          state.imageSource !== undefined &&
+          repoIdentity(state.imageSource) === repoIdentity(repoUrl),
+      });
       return {
         supported: true,
         unsupportedReason: null,
@@ -246,8 +257,8 @@ export function createUpdaterClient(config: UpdaterClientConfig): UpdaterClient 
         strategy: decision.strategy,
         strategyNote: decision.reason,
         version,
-        revision: config.revision ?? state.checkout.commit,
-        commit: state.checkout.commit,
+        revision: config.revision ?? state.checkout.commit ?? state.imageRevision ?? null,
+        commit: state.checkout.commit ?? state.imageRevision ?? null,
         branch,
         remoteUrl: state.checkout.remoteUrl,
         dirty: state.checkout.dirty,

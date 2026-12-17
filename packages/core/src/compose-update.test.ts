@@ -147,6 +147,12 @@ describe("strategy and mode selection", () => {
     expect(chooseUpdateStrategy({ official: true }).strategy).toBe("pull");
     expect(chooseUpdateStrategy({ official: false }).strategy).toBe("build");
     expect(chooseUpdateStrategy({ official: false }).reason).toMatch(/minutes/);
+    expect(chooseUpdateStrategy({ official: false, imageSourceMatchesRepo: true }).strategy).toBe(
+      "pull",
+    );
+    expect(chooseUpdateStrategy({ official: false, imageSourceMatchesRepo: true }).reason).toMatch(
+      /publishes the running image/,
+    );
   });
 
   it("prefers the sidecar, falls back to a checkout, and reports when neither exists", () => {
