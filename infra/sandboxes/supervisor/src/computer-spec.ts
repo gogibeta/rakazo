@@ -610,6 +610,12 @@ export function containerCreateOptions(input: ComputerCreateInput) {
     Tty: true,
     Env: [
       ...Object.entries(COMPUTER_CACHE_ENV).map(([key, value]) => `${key}=${value}`),
+      // The in-sandbox MoliPanda CLI delegates to the host MCP server; pass its endpoint and
+      // token through when the operator configured them (defaults in the CLI cover local dev).
+      ...(process.env.MOLIPANDA_URL ? [`MOLIPANDA_URL=${process.env.MOLIPANDA_URL}`] : []),
+      ...(process.env.MOLIPANDA_MCP_TOKEN
+        ? [`MOLIPANDA_MCP_TOKEN=${process.env.MOLIPANDA_MCP_TOKEN}`]
+        : []),
       "DISPLAY=:1",
       "HOME=/home/rakazo",
       "PATH=/home/rakazo/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",

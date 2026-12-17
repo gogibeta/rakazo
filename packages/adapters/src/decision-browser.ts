@@ -18,6 +18,7 @@ export interface BrowserActionDecision {
 
 const MAX_CANDIDATE_REFS = 40;
 const SNAPSHOT_LINE_REF = /\[([a-zA-Z]\w*)\]\s*$/;
+const SNAPSHOT_PREFIX_REF = /^\[@(\d+)\]/;
 
 /**
  * Extracts indexed interactive element candidates (`[e1]`, `[e2]`, ...) from an accessibility
@@ -32,8 +33,9 @@ export function extractSnapshotCandidates(
   for (const raw of snapshot.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const match = SNAPSHOT_LINE_REF.exec(line);
-    const ref = match?.[1];
+    const suffixMatch = SNAPSHOT_LINE_REF.exec(line);
+    const prefixMatch = suffixMatch ? null : SNAPSHOT_PREFIX_REF.exec(line);
+    const ref = suffixMatch?.[1] ?? (prefixMatch?.[1] ? `@${prefixMatch[1]}` : undefined);
     if (!ref || seen.has(ref)) continue;
     seen.add(ref);
     candidates.push({ ref, line: line.slice(0, 180) });

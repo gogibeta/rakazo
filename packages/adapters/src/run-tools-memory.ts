@@ -4,6 +4,7 @@ import {
   HistorySearchInputSchema,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
+import { redactSecrets } from "@rakazo/core";
 import { readHistory, searchHistory } from "@rakazo/db";
 import { sharedMemorySaveError } from "./builtin-tools.js";
 import { redactConnectorPayload } from "./connector-safety.js";
@@ -187,7 +188,7 @@ export const memoryTools: ToolHandlers = {
   async recall_memory(ctx, call) {
     const { bot, thread, context } = ctx;
     const { args } = call;
-    return ctx.memory.semantic!.recall(
+    const response = await ctx.memory.semantic!.recall(
       {
         query: String(args.query ?? ""),
         scope: ctx.memory.scope!,
@@ -199,6 +200,17 @@ export const memoryTools: ToolHandlers = {
       },
       context,
     );
+    if (!response.ok) return response;
+    return {
+      ...response,
+      value: response.value.map((recalled) => ({
+        ...recalled,
+        memory: redactSecrets(recalled.memory, ctx.secrets),
+        ...("provenance" in recalled && typeof recalled.provenance === "string"
+          ? { provenance: redactSecrets(recalled.provenance, ctx.secrets) }
+          : {}),
+      })),
+    };
   },
   search_history: readHistoryTool,
   read_history: readHistoryTool,
