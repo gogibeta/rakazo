@@ -44,6 +44,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "install-agent-browser.sh",
   "rakazo-browser.desktop",
   "molipanda-cli.py",
+  "molipanda-cli.zig",
   "browser-policy.json",
   "embed.html",
   "clipboard-bridge.js",
