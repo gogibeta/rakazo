@@ -1,8 +1,9 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeWebProvider } from "./fake-web.js";
 import {
   extractReadableText,
+  htmlToPlainText,
   KeylessHttpWebProvider,
   parseDuckDuckGoResults,
 } from "./keyless-http-web.js";
@@ -407,5 +408,39 @@ describe("web tool clamps", () => {
       error: `web_fetch can skip at most ${MAX_WEB_FETCH_OFFSET} characters.`,
     });
     expect(rejected.lastFetch).toBeUndefined();
+  });
+});
+
+describe("native web-proxy HTML extraction offload", () => {
+  it("uses RAKAZO_WEB_PROXY_EXTRACT_URL when configured and falls back cleanly on error", async () => {
+    const prevUrl = process.env.RAKAZO_WEB_PROXY_EXTRACT_URL;
+    const prevFetch = globalThis.fetch;
+    try {
+      process.env.RAKAZO_WEB_PROXY_EXTRACT_URL = "http://web.test/internal/extract-html";
+      const fetchMock = vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ title: "Native Title", text: "Fast native text" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      globalThis.fetch = fetchMock as typeof globalThis.fetch;
+
+      const extracted = await extractReadableText(
+        "<html><head><title>Ignored</title></head><body><p>Body</p></body></html>",
+        "https://example.test/page",
+      );
+      expect(extracted).toEqual({ title: "Native Title", text: "Fast native text" });
+      expect(fetchMock).toHaveBeenCalledOnce();
+
+      globalThis.fetch = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("ECONNREFUSED")) as typeof globalThis.fetch;
+      const fallback = await htmlToPlainText("<p>Fallback works</p>");
+      expect(fallback).toBe("Fallback works");
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevUrl === undefined) delete process.env.RAKAZO_WEB_PROXY_EXTRACT_URL;
+      else process.env.RAKAZO_WEB_PROXY_EXTRACT_URL = prevUrl;
+    }
   });
 });
