@@ -845,6 +845,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       instaboxMachineId: env.instaboxMachineId,
       hostRestartUrl: env.hostRestartUrl,
       hostRestartSecret: env.hostRestartSecret,
+      updaterUrl: env.updaterUrl,
+      updaterToken: env.updaterToken,
       maxUploadSizeBytes: env.maxUploadSizeBytes,
       maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
       agentRuntime: env.agentRuntime,

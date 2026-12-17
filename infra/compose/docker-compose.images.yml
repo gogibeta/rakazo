@@ -581,6 +581,9 @@ services:
       RAKAZO_MIN_CLIENT_BUILD:
       RAKAZO_NAV_LINKS:
       RAKAZO_ADMIN_EMAILS:
+      # Optional: connect /admin Server Updates to the opt-in updater sidecar on the control network.
+      RAKAZO_UPDATER_URL: ${RAKAZO_UPDATER_URL:-}
+      RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_TOKEN:-}
       SYSTEM_FILES_ROOT:
       VOICE_SUMMARY_MIN_CHARS:
     ports:

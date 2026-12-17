@@ -20,6 +20,7 @@ import { formatBillingAmount } from "../lib/billing";
 import { useSpaceQueries } from "../lib/query";
 import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
+import { ServerUpdateSection } from "./ServerUpdateSection";
 import { WindowChrome } from "./WindowChrome";
 
 export function AdminAccessPage() {
@@ -44,6 +45,7 @@ export function AdminAccessPage() {
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-8 px-4 py-6">
+          <ServerUpdateSection />
           <AccessGrantsPanel />
         </div>
       </main>

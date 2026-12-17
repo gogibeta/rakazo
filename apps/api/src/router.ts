@@ -156,6 +156,9 @@ export interface RouterDeps {
     /** External restarter config: its endpoint and the shared secret for it. */
     hostRestartUrl?: string;
     hostRestartSecret?: string;
+    /** Optional updater sidecar URL and bearer token for /admin Server Updates. */
+    updaterUrl?: string;
+    updaterToken?: string;
     phoneCallsEnabled?: boolean;
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;

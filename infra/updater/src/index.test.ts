@@ -242,6 +242,53 @@ describe("updater orchestration", () => {
     ]);
   });
 
+  it("matches exact refs/heads/<branch> in ls-remote and prunes dangling images after apply", async () => {
+    const fixture = await deployment();
+    await mkdir(path.join(fixture.deployDir, ".git"));
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const wrongCommit = "9".repeat(40);
+    let merged = false;
+    const run: UpdaterCommandRunner = async (command, args) => {
+      calls.push({ command, args });
+      const joined = args.join(" ");
+      if (args[0] === "merge") {
+        merged = true;
+        return ok();
+      }
+      if (joined === "rev-parse HEAD") return ok(merged ? targetCommit : currentCommit);
+      if (joined === "rev-parse --abbrev-ref HEAD") return ok("main");
+      if (joined === "remote get-url origin") return ok("https://github.com/example/fork");
+      if (args.includes("status") || joined === "ls-files --others --exclude-standard") return ok();
+      if (args.includes("ls-remote")) {
+        return ok(
+          `${wrongCommit}\trefs/heads/feature/main\n${targetCommit}\trefs/heads/main\n${wrongCommit}\trefs/heads/main-backup\n`,
+        );
+      }
+      return ok();
+    };
+    const subject = createUpdaterApp(fixture.config, { run });
+    const planRes = await request(subject, "/plan", {
+      repoUrl: "https://github.com/example/fork",
+      branch: "main",
+    });
+    const plan = (await planRes.json()) as { upToDate: boolean; targetCommit: string | null };
+    expect(plan.upToDate).toBe(false);
+    expect(plan.targetCommit).toBe(targetCommit);
+
+    const applyRes = await request(subject, "/apply", {
+      repoUrl: "https://github.com/example/fork",
+      branch: "main",
+    });
+    const record = (await applyRes.json()) as ServerUpdateRun;
+    expect(record.ok).toBe(true);
+    expect(record.toCommit).toBe(targetCommit);
+    expect(
+      calls.some(
+        ({ command, args }) => command === "docker" && args.join(" ") === "image prune --force",
+      ),
+    ).toBe(true);
+  });
+
   it("restores the prior image after a recreate fails health checks", async () => {
     const fixture = await deployment();
     const calls: Array<{ command: string; args: string[]; env?: Record<string, string> }> = [];

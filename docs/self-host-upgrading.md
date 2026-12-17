@@ -5,6 +5,31 @@ for you.
 
 English | [简体中文](./zh-CN/self-host-upgrading.md)
 
+## Quick Ways to Update
+
+Rakazo supports four safe upgrade channels so operators, admins, and external automation platforms (such as Muse.ai, cron jobs, systemd timers, or CI pipelines) can update cleanly without leaving stale containers or dangling images behind:
+
+1. **In-app one-click update (`/admin` → Server Updates)** — Enable the opt-in `updater` Compose profile, set `RAKAZO_UPDATER_TOKEN` and `RAKAZO_UPDATER_URL=http://updater:7092` in `.env`, and sign in as an admin (`RAKAZO_ADMIN_EMAILS`). Admins can check for updates, trigger an update with live progress polling, and view exact failure details right inside the dashboard. If the sidecar is not enabled, the panel displays ready-to-copy CLI commands.
+2. **Universal CLI (`./scripts/update.sh`)** — Works for both source checkouts (`git pull --ff-only` + rebuild) and prebuilt-image deployments, with machine-readable JSON output and instant rollback:
+
+   ```bash
+   ./scripts/update.sh --check --json   # exit 0 = up-to-date, exit 10 = update available
+   ./scripts/update.sh                  # update + remove orphaned/legacy containers + prune dangling images
+   ./scripts/update.sh --prune --yes    # unattended update + Docker build cache cleanup
+   ./scripts/update.sh --rollback       # instant rollback to the last known-good revision
+   ```
+3. **Updater sidecar HTTP API (`http://updater:7092`)** — For automated orchestration tools calling `/health`, `/state`, `/plan`, `/apply`, and `/rollback` with `Authorization: Bearer $RAKAZO_UPDATER_TOKEN`.
+4. **Zero-checkout prebuilt images (`infra/compose/install-images.sh`)** — Re-run the installer to pull the latest published image tags without a Git checkout.
+
+### Safe Cleanup of Removed Services & Old Images
+
+Both `./scripts/update.sh` and the updater sidecar run forward Compose updates with `--remove-orphans`, automatically stopping and deleting containers for services removed from `docker-compose.*.yml` (as well as legacy deprecated browser containers like `ai-control-browser` / `camofox`), followed by a best-effort `docker image prune --force` to reclaim disk space from untagged/dangling image layers.
+
+User data and rollback safety are strictly preserved:
+
+- `.env`, PostgreSQL data volumes (`pgdata` / `postgres`), and `appdata` are **never** deleted.
+- The immediate previous image tag (`RAKAZO_IMAGE_TAG_PREVIOUS`) or commit (`.rakazo-update-state`) is retained so rollback works without contacting the registry.
+
 ## Upgrade
 
 A Compose deployment on a published release tag upgrades by moving that tag:
