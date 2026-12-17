@@ -227,7 +227,7 @@ describe("memory provenance", () => {
   it("treats an empty memory as untainted", async () => {
     const result = await loadAgentMemoryContextWithTaint(storeWith(read([])), "bot-1", context);
 
-    expect(result).toEqual({ tainted: false });
+    expect(result).toEqual({ tainted: false, hasArchive: false });
   });
 
   it("reads the flag off the document, not off whether the flag key is absent", () => {
@@ -259,5 +259,56 @@ describe("memory provenance", () => {
         },
       ]),
     ).toBe(true);
+  });
+});
+
+describe("memory archive detection", () => {
+  it("reports hasArchive when an archive already exists or an entry is archived during load", async () => {
+    const emptyStore = storeWith(vi.fn(async () => snapshot([])));
+    await expect(
+      loadAgentMemoryContextWithTaint(emptyStore, "bot-1", context, { today: "2026-03-20" }),
+    ).resolves.toEqual({ tainted: false, hasArchive: false });
+
+    const withExisting = storeWith(
+      vi.fn(async ({ scope }: { scope: string }) =>
+        snapshot(
+          scope === "bot"
+            ? [
+                {
+                  id: "arch",
+                  path: "ARCHIVE.md",
+                  content: "Ended rule.\n",
+                  revision: 1,
+                  updatedAt: "2026-03-01T00:00:00.000Z",
+                },
+              ]
+            : [],
+        ),
+      ),
+    );
+    await expect(
+      loadAgentMemoryContextWithTaint(withExisting, "bot-1", context, { today: "2026-03-20" }),
+    ).resolves.toEqual({ tainted: false, hasArchive: true });
+
+    const archivingNow = storeWith(
+      vi.fn(async ({ scope }: { scope: string }) =>
+        snapshot(
+          scope === "bot"
+            ? [
+                {
+                  id: "mem",
+                  path: "MEMORY.md",
+                  content: "Pause sends. (saved 2026-03-01, ends 2026-03-10)\n",
+                  revision: 1,
+                  updatedAt: "2026-03-01T00:00:00.000Z",
+                },
+              ]
+            : [],
+        ),
+      ),
+    );
+    await expect(
+      loadAgentMemoryContextWithTaint(archivingNow, "bot-1", context, { today: "2026-03-20" }),
+    ).resolves.toMatchObject({ hasArchive: true });
   });
 });

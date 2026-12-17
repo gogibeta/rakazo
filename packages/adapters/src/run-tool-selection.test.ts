@@ -12,6 +12,7 @@ describe("selectBuiltinToolsForRun with freshContext", () => {
   const base = {
     ticketBoardEnabled: true,
     historyRetrievalEnabled: true,
+    memoryArchiveAvailable: true,
     graphicalToolsAllowed: true,
     groupId: null,
     trigger: "user",
@@ -62,5 +63,34 @@ describe("selectBuiltinToolsForRun with freshContext", () => {
     ]) {
       expect(withheld).not.toContain(name);
     }
+  });
+});
+
+describe("read_memory_archive selection", () => {
+  const selectNames = (overrides: Partial<Parameters<typeof selectBuiltinToolsForRun>[0]>) =>
+    selectBuiltinToolsForRun({
+      ticketBoardEnabled: false,
+      phoneCallsEnabled: false,
+      historyRetrievalEnabled: true,
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+      ...overrides,
+    }).map((tool) => tool.name);
+
+  it("offers read_memory_archive only when an archive exists, unless disabled or in a fresh/messaging run", () => {
+    expect(selectNames({})).not.toContain("read_memory_archive");
+    expect(selectNames({ memoryArchiveAvailable: true })).toContain("read_memory_archive");
+    expect(
+      selectNames({ memoryArchiveAvailable: true, disabledBuiltinTools: ["read_memory_archive"] }),
+    ).not.toContain("read_memory_archive");
+    expect(selectNames({ memoryArchiveAvailable: true, freshContext: true })).not.toContain(
+      "read_memory_archive",
+    );
+    expect(selectNames({ memoryArchiveAvailable: true, messagingChannelRun: true })).not.toContain(
+      "read_memory_archive",
+    );
   });
 });
