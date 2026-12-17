@@ -160,7 +160,9 @@ describe("the updater compose service", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal Compose expression
     expect(compose.services.api?.environment?.RAKAZO_UPDATER_URL).toBe("${RAKAZO_UPDATER_URL:-}");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal Compose expression
-    expect(compose.services.api?.environment?.RAKAZO_UPDATER_TOKEN).toBe("${RAKAZO_UPDATER_TOKEN:-}");
+    expect(compose.services.api?.environment?.RAKAZO_UPDATER_TOKEN).toBe(
+      "${RAKAZO_UPDATER_TOKEN:-}",
+    );
   });
 
   it("passes logging configuration without using env_file", () => {
