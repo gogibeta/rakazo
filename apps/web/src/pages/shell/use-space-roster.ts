@@ -15,10 +15,12 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
 import { linkedBotRoute } from "../../lib/bootstrap-target";
+import { localCache } from "../../lib/local-cache";
 import { localTimezone } from "../../lib/local-timezone";
+import { applyOptimisticUnread } from "../../lib/optimistic-unread";
 import { markOnce } from "../../lib/performance";
 import type { ChatTarget } from "../../lib/query";
-import { lastChatKey, queryClient, seedOnLeave, spaceSeedKey } from "../../lib/query";
+import { lastChatKey, queryClient, seedOnLeave, spaceQueries, spaceSeedKey } from "../../lib/query";
 import type { createSpaceRpc } from "../../lib/rpc";
 import { errorText } from "../../lib/user-error";
 import type { RosterDropTarget } from "./roster-drop";
@@ -59,7 +61,8 @@ export function useSpaceRoster({
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
   const [archivedBots, setArchivedBots] = useState<Bot[]>(seed?.archivedBots ?? []);
   const [archivedGroups, setArchivedGroups] = useState<Group[]>(seed?.archivedGroups ?? []);
-  const [initialBotsLoaded, setInitialBotsLoaded] = useState(Boolean(seed));
+  const [rosterRefreshed, setRosterRefreshed] = useState(Boolean(seed));
+  const [cacheHydrated, setCacheHydrated] = useState(false);
   // A failed first load falls back to the shell, whose polling and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
@@ -90,7 +93,9 @@ export function useSpaceRoster({
           includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
           includeArchived ? rpc.groups.listArchived() : Promise.resolve(null),
         ]);
-        const { bots: list, botSections: sections, groups: groupList } = navigation.current;
+        const { bots: rawList, botSections: sections, groups: rawGroupList } = navigation.current;
+        const list = applyOptimisticUnread("bot", rawList);
+        const groupList = applyOptimisticUnread("group", rawGroupList);
         markOnce("rk:renderer:bots-response");
         const botsFresh = request === botsRefreshEpoch.current;
         const archivedFresh =
@@ -114,7 +119,7 @@ export function useSpaceRoster({
         setBotSections((previous) => replaceEqualDeep(previous, sections));
         setGroups((previous) => replaceEqualDeep(previous, groupList));
         setSpaces((previous) => replaceEqualDeep(previous, navigation.spaces));
-        setInitialBotsLoaded(true);
+        setRosterRefreshed(true);
         botsRefreshApplied.current = request;
         if (
           includeArchived &&
@@ -212,8 +217,10 @@ export function useSpaceRoster({
     archivedGroups,
     setArchivedGroups,
     setBotSections,
-    initialBotsLoaded,
-    setInitialBotsLoaded,
+    initialBotsLoaded: rosterRefreshed || cacheHydrated,
+    rosterRefreshed,
+    setInitialBotsLoaded: setRosterRefreshed,
+    setCacheHydrated,
     initialLoadFailed,
     setInitialLoadFailed,
     bootstrapMe,
@@ -303,7 +310,72 @@ export function useSpaceBootstrap({
       queryClient.setQueryData(spaceSeedKey(userId ?? null, spaceId), bootstrap);
       if (chat) queryClient.setQueryData(lastChatKey(userId ?? null, spaceId), chat);
     }
+    void localCache.persistBootstrap(userId ?? null, bootstrap.me.spaceId, bootstrap);
   }
+  const hydratedSpaceRef = useRef<string | null>(null);
+  const hydrationDepsRef = useRef({
+    botId,
+    groupId,
+    rosterRefreshed: roster.rosterRefreshed,
+    seed,
+    commitSnapshot,
+    setCacheHydrated: roster.setCacheHydrated,
+  });
+  hydrationDepsRef.current = {
+    botId,
+    groupId,
+    rosterRefreshed: roster.rosterRefreshed,
+    seed,
+    commitSnapshot,
+    setCacheHydrated: roster.setCacheHydrated,
+  };
+  useEffect(() => {
+    const targetSpaceId = shellSpaceId ?? bootstrapMe?.spaceId ?? null;
+    const hydrationKey = `${userId ?? ""}:${targetSpaceId ?? "__default__"}`;
+    if (!userId || hydratedSpaceRef.current === hydrationKey) {
+      return;
+    }
+    let cancelled = false;
+    void localCache.hydrateSpace(queryClient, userId, targetSpaceId).then((hydratedSpaceId) => {
+      if (cancelled) return;
+      hydratedSpaceRef.current = hydrationKey;
+      const latest = hydrationDepsRef.current;
+      if (!hydratedSpaceId || latest.rosterRefreshed || latest.seed) return;
+      const cached = queryClient.getQueryData(spaceSeedKey(userId, hydratedSpaceId));
+      if (cached) {
+        setBots((current) =>
+          current.length ? current : applyOptimisticUnread("bot", cached.bots),
+        );
+        setGroups((current) =>
+          current.length ? current : applyOptimisticUnread("group", cached.groups),
+        );
+        setBotSections((current) => (current.length ? current : cached.botSections));
+        setSpaces((current) => (current.length ? current : cached.spaces));
+        setBootstrapMe((current) => current ?? cached.me);
+        latest.setCacheHydrated(true);
+      }
+      if (!snapshotRef.current && (latest.botId || latest.groupId)) {
+        const target = latest.groupId ? { groupId: latest.groupId } : { botId: latest.botId! };
+        const cachedThread = queryClient.getQueryData(
+          spaceQueries(userId, hydratedSpaceId).threads.get.queryKey({ input: target }),
+        );
+        if (cachedThread) latest.commitSnapshot(cachedThread);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    userId,
+    shellSpaceId,
+    bootstrapMe?.spaceId,
+    setBots,
+    setGroups,
+    setBotSections,
+    setSpaces,
+    setBootstrapMe,
+    snapshotRef,
+  ]);
   const seedStateRef = useRef<
     | (Omit<AppBootstrap, "thread" | "routines" | "me"> & {
         me?: Me | null;
@@ -368,11 +440,11 @@ export function useSpaceBootstrap({
         // committed (failed refreshes bump epoch but not botsRefreshApplied).
         const applyBotLists = appliedAtStart === botsRefreshApplied.current;
         if (applyBotLists) {
-          setBots(bootstrap.bots);
+          setBots(applyOptimisticUnread("bot", bootstrap.bots));
           setBotSections(bootstrap.botSections);
           setArchivedBots(bootstrap.archivedBots);
           setArchivedGroups(bootstrap.archivedGroups);
-          setGroups(groupList);
+          setGroups(applyOptimisticUnread("group", groupList));
           setSpaces(bootstrap.spaces);
           setInitialBotsLoaded(true);
         }

@@ -23,6 +23,8 @@ import {
 import { fetchFresh } from "@rakazo/core/query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { bestEffort } from "../../lib/best-effort";
+import { localCache } from "../../lib/local-cache";
 import {
   newLogoAvatarActivitySource,
   openLogoAvatarActivityFeed,
@@ -30,8 +32,9 @@ import {
 } from "../../lib/logo-avatar-activity.js";
 import { relistPagesForBlocks } from "../../lib/page-actions";
 import { markOnce } from "../../lib/performance";
+import { noteThreadCached, takeInflightThread } from "../../lib/preload-chats";
 import type { SpaceQueries } from "../../lib/query";
-import { queryClient } from "../../lib/query";
+import { queryClient, scopeIdsFromQueryKey } from "../../lib/query";
 import type { createSpaceRpc } from "../../lib/rpc";
 import {
   isComputerStatusEvent,
@@ -169,6 +172,19 @@ export function useThreadSync({
     return queries.threads.get.queryKey({ input: target });
   }
 
+  function cacheThread(threadKey: readonly unknown[], value: ThreadSnapshot) {
+    if (pinnedAroundRef.current?.threadId === value.threadId) return;
+    queryClient.setQueryData(threadKey, value);
+    noteThreadCached(threadKey);
+    const { userId, spaceId } = scopeIdsFromQueryKey(threadKey);
+    const target = value.groupId
+      ? { groupId: value.groupId }
+      : value.botId
+        ? { botId: value.botId }
+        : null;
+    if (target) void localCache.persistThread(userId, spaceId, target, value);
+  }
+
   // The session a bot read targets right now: refreshThread is called from
   // many places with only a bot id, so the open session rides in a ref.
   const sessionIdRef = useRef(sessionId);
@@ -229,6 +245,7 @@ export function useThreadSync({
     const transcriptRemounted = scrollElement !== null && scrollElement !== preRequestElement;
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
+    cacheThread(cachedThreadKey({ groupId: id }), reconciled.snapshot);
     if (!computerOpenRef.current) commitComputer(null);
     setRoutines([]);
     setRoutinesBotId(null);
@@ -277,6 +294,7 @@ export function useThreadSync({
     );
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
+    if (!requestedSession) cacheThread(cachedThreadKey({ botId: id }), reconciled.snapshot);
     commitComputer(reconciled.computer);
     cacheComputerFor(id, { computer: reconciled.computer });
     if (
@@ -395,15 +413,13 @@ export function useThreadSync({
       ? undefined
       : (queryClient.getQueryData(threadKey) ??
         (!sessionId && seed?.thread?.botId === active.id ? seed.thread : undefined));
-    if (
+    const paintedCached =
       cachedThread &&
       (snapshotRef.current?.botId !== active.id ||
-        (sessionId !== undefined && snapshotRef.current?.threadId !== sessionId)) &&
-      (active.threadStatus === undefined ||
-        activeThreadRuns(cachedThread).some((run) => isRunWorking(run.status)) ===
-          isRunWorking(active.threadStatus))
-    )
-      commitSnapshot(cachedThread);
+        (sessionId !== undefined && snapshotRef.current?.threadId !== sessionId))
+        ? cachedThread
+        : undefined;
+    if (paintedCached) commitSnapshot(paintedCached);
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshThread(active.id));
     const abort = new AbortController();
@@ -413,12 +429,53 @@ export function useThreadSync({
       loadInitial: async () => {
         const primed = bootstrappedThread.current;
         bootstrappedThread.current = null;
+        if (primed?.botId === active.id && (!sessionId || primed.threadId === sessionId)) {
+          if (!sessionId) cacheThread(threadKey, primed);
+          return primed;
+        }
         // Pending search jumps load the around-page separately; avoid replacing it with latest.
-        return primed?.botId === active.id && (!sessionId || primed.threadId === sessionId)
-          ? primed
-          : pendingJump
-            ? rpc.threads.get(target, { signal: threadSnapshotSignal(abort.signal) })
-            : refreshThread(active.id, threadSnapshotSignal(abort.signal));
+        if (pendingJump) {
+          return rpc.threads.get(target, { signal: threadSnapshotSignal(abort.signal) });
+        }
+        const cachedStatusMatches =
+          !paintedCached ||
+          active.threadStatus === undefined ||
+          activeThreadRuns(paintedCached).some((run) => isRunWorking(run.status)) ===
+            isRunWorking(active.threadStatus);
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !active.unread &&
+          cachedStatusMatches &&
+          typeof rpc.threads.head === "function"
+        ) {
+          const head = await bestEffort(
+            "check bot thread head",
+            rpc.threads.head(target, { signal: threadSnapshotSignal(abort.signal) }),
+            abort.signal,
+          );
+          if (
+            head &&
+            head.threadId === paintedCached.threadId &&
+            head.cursor === paintedCached.cursor
+          ) {
+            return paintedCached;
+          }
+        }
+        const inflight = !sessionId
+          ? takeInflightThread(threadKey, threadSnapshotSignal(abort.signal))
+          : undefined;
+        if (inflight) {
+          try {
+            const snap = await inflight;
+            commitSnapshot(snap);
+            commitComputer(snap.computer ?? null);
+            return snap;
+          } catch {
+            if (abort.signal.aborted) throw abort.signal.reason;
+          }
+        }
+        return refreshThread(active.id, threadSnapshotSignal(abort.signal));
       },
       loadHead: () => rpc.threads.head(target, { signal: threadSnapshotSignal(abort.signal) }),
       refresh: () => refreshThread(active.id, threadSnapshotSignal(abort.signal)),
@@ -489,7 +546,7 @@ export function useThreadSync({
       abort.abort();
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
-      if (left?.botId === active.id && !left.groupId) queryClient.setQueryData(threadKey, left);
+      if (left?.botId === active.id && !left.groupId && !sessionId) cacheThread(threadKey, left);
     };
   }, [active?.id, sessionId, markBotReadIfVisible, notifyBrowserForEvent, meId]);
 
@@ -503,17 +560,50 @@ export function useThreadSync({
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ groupId });
     const cachedThread = pendingJump ? undefined : queryClient.getQueryData(threadKey);
-    if (cachedThread && snapshotRef.current?.groupId !== groupId) commitSnapshot(cachedThread);
+    const paintedCached =
+      cachedThread && snapshotRef.current?.groupId !== groupId ? cachedThread : undefined;
+    if (paintedCached) commitSnapshot(paintedCached);
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshGroupThread(groupId));
     const abort = new AbortController();
     const avatarSource = newLogoAvatarActivitySource();
     void runThreadSubscription({
       signal: abort.signal,
-      loadInitial: () =>
-        pendingJump
-          ? rpc.threads.get({ groupId }, { signal: threadSnapshotSignal(abort.signal) })
-          : refreshGroupThread(groupId, threadSnapshotSignal(abort.signal)),
+      loadInitial: async () => {
+        if (pendingJump) {
+          return rpc.threads.get({ groupId }, { signal: threadSnapshotSignal(abort.signal) });
+        }
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !activeGroup.unread &&
+          typeof rpc.threads.head === "function"
+        ) {
+          const head = await bestEffort(
+            "check group thread head",
+            rpc.threads.head({ groupId }, { signal: threadSnapshotSignal(abort.signal) }),
+            abort.signal,
+          );
+          if (
+            head &&
+            head.threadId === paintedCached.threadId &&
+            head.cursor === paintedCached.cursor
+          ) {
+            return paintedCached;
+          }
+        }
+        const inflight = takeInflightThread(threadKey, threadSnapshotSignal(abort.signal));
+        if (inflight) {
+          try {
+            const snap = await inflight;
+            commitSnapshot(snap);
+            return snap;
+          } catch {
+            if (abort.signal.aborted) throw abort.signal.reason;
+          }
+        }
+        return refreshGroupThread(groupId, threadSnapshotSignal(abort.signal));
+      },
       loadHead: () => rpc.threads.head({ groupId }, { signal: threadSnapshotSignal(abort.signal) }),
       refresh: () => refreshGroupThread(groupId, threadSnapshotSignal(abort.signal)),
       currentSnapshot: () => snapshotRef.current,
@@ -580,7 +670,7 @@ export function useThreadSync({
       abort.abort();
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
-      if (left?.groupId === groupId) queryClient.setQueryData(threadKey, left);
+      if (left?.groupId === groupId) cacheThread(threadKey, left);
     };
   }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId]);
 

@@ -4,11 +4,17 @@ import { chatWoke, createChatQueues, settleReadBoundary } from "@rakazo/core";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { autoReadStillWanted } from "../../lib/auto-read";
+import type { OptimisticUnreadKey } from "../../lib/optimistic-unread";
+import {
+  beginOptimisticRead,
+  clearOptimisticRead,
+  settleOptimisticRead,
+} from "../../lib/optimistic-unread";
 import type { createSpaceRpc } from "../../lib/rpc";
 
 /**
  * Read state for the open chat: automatic reads while it is visible, Mark as Unread holds,
- * and the "New" divider that marks where the user had read up to.
+ * optimistic unread clearing, and the "New" divider that marks where the user had read up to.
  */
 export function useChatRead({
   rpc,
@@ -49,19 +55,25 @@ export function useChatRead({
   const clearReadBoundary = useCallback(() => {
     setReadBoundary({ visit: readVisit.current.visit, seq: null });
   }, []);
-  const updateBotUnread = useCallback((id: string, unread: boolean) => {
-    setBots((current) => {
-      const bot = current.find((candidate) => candidate.id === id);
-      if (!bot || bot.unread === unread) return current;
-      return current.map((candidate) =>
-        candidate.id === id ? { ...candidate, unread } : candidate,
-      );
-    });
-  }, []);
+  const updateBotUnread = useCallback(
+    (id: string, unread: boolean) => {
+      setBots((current) => {
+        const bot = current.find((candidate) => candidate.id === id);
+        if (!bot || bot.unread === unread) return current;
+        return current.map((candidate) =>
+          candidate.id === id ? { ...candidate, unread } : candidate,
+        );
+      });
+    },
+    [setBots],
+  );
   // A read ends a snooze that has woken, as the server does.
-  const endBotWake = useCallback((id: string) => {
-    setBots((current) => endWake(current, id));
-  }, []);
+  const endBotWake = useCallback(
+    (id: string) => {
+      setBots((current) => endWake(current, id));
+    },
+    [setBots],
+  );
   // `stillWanted` makes it an automatic read: one that waited in the queue skips once the user
   // has left. Only an explicit read clears a Mark as Unread hold, and it does so up front, so an
   // automatic read answering after the user marked the chat unread can't undo the hold.
@@ -71,23 +83,71 @@ export function useChatRead({
         manuallyUnread.current.delete(id);
         if (readVisit.current.chat === `bot:${id}`) setMarkedUnread(null);
       }
-      const answer = await readInOrder(`bot:${id}`, () =>
-        !stillWanted || stillWanted() ? rpc.threads.markRead({ botId: id }) : Promise.resolve(null),
-      );
-      if (!answer) return undefined;
-      endBotWake(id);
-      if (!manuallyUnread.current.has(id)) updateBotUnread(id, false);
-      return answer.unreadAfterSeq;
+      const key: OptimisticUnreadKey = `bot:${id}`;
+      const token = beginOptimisticRead(key);
+      let prior: { unread: boolean; snoozedUntil?: string | null } | undefined;
+      setBots((current) => {
+        const target = current.find((candidate) => candidate.id === id);
+        if (!target) return current;
+        prior = { unread: target.unread, snoozedUntil: target.snoozedUntil };
+        const nextSnooze = chatWoke(target, Date.now()) ? null : target.snoozedUntil;
+        if (!target.unread && nextSnooze === target.snoozedUntil) return current;
+        return current.map((candidate) =>
+          candidate.id === id
+            ? { ...candidate, unread: false, snoozedUntil: nextSnooze }
+            : candidate,
+        );
+      });
+      const restorePrior = () => {
+        if (!prior) return;
+        const snapshotPrior = prior;
+        setBots((current) =>
+          current.map((candidate) =>
+            candidate.id === id
+              ? {
+                  ...candidate,
+                  unread: snapshotPrior.unread ? true : candidate.unread,
+                  snoozedUntil:
+                    candidate.snoozedUntil === null
+                      ? snapshotPrior.snoozedUntil
+                      : candidate.snoozedUntil,
+                }
+              : candidate,
+          ),
+        );
+      };
+      try {
+        const answer = await readInOrder(key, () =>
+          !stillWanted || stillWanted()
+            ? rpc.threads.markRead({ botId: id })
+            : Promise.resolve(null),
+        );
+        const released = settleOptimisticRead(key, token);
+        if (!answer) {
+          if (released && !manuallyUnread.current.has(id)) restorePrior();
+          return undefined;
+        }
+        endBotWake(id);
+        if (!manuallyUnread.current.has(id)) updateBotUnread(id, false);
+        return answer.unreadAfterSeq;
+      } catch (err) {
+        if (settleOptimisticRead(key, token) && !manuallyUnread.current.has(id)) {
+          restorePrior();
+        }
+        throw err;
+      }
     },
-    [readInOrder, updateBotUnread, endBotWake],
+    [readInOrder, rpc, setBots, updateBotUnread, endBotWake],
   );
   const markBotUnread = useCallback(
     async (id: string, messageId?: string) => {
+      const key: OptimisticUnreadKey = `bot:${id}`;
+      clearOptimisticRead(key);
       manuallyUnread.current.add(id);
       const visit = readVisit.current.visit;
       try {
         // Through the chat's read queue, so a read already sent lands first and this one wins.
-        await readInOrder(`bot:${id}`, () =>
+        await readInOrder(key, () =>
           rpc.threads.markUnread({ botId: id, ...(messageId ? { messageId } : {}) }),
         );
       } catch (err) {
@@ -97,7 +157,7 @@ export function useChatRead({
       if (messageId && readVisit.current.visit === visit) setMarkedUnread({ visit, messageId });
       updateBotUnread(id, true);
     },
-    [readInOrder, updateBotUnread],
+    [readInOrder, rpc, updateBotUnread],
   );
   // A bot the user marked unread by hand stays unread until they open it again,
   // otherwise the auto-read below would undo the action on the next window focus.
@@ -130,18 +190,54 @@ export function useChatRead({
       )
         return;
       readVisibleGroups.current.add(groupId);
+      const key: OptimisticUnreadKey = `group:${groupId}`;
+      const token = beginOptimisticRead(key);
+      let prior: { unread: boolean; snoozedUntil?: string | null } | undefined;
+      setGroups((current) => {
+        const target = current.find((candidate) => candidate.id === groupId);
+        if (!target) return current;
+        prior = { unread: target.unread, snoozedUntil: target.snoozedUntil };
+        const nextSnooze = chatWoke(target, Date.now()) ? null : target.snoozedUntil;
+        if (!target.unread && nextSnooze === target.snoozedUntil) return current;
+        return current.map((candidate) =>
+          candidate.id === groupId
+            ? { ...candidate, unread: false, snoozedUntil: nextSnooze }
+            : candidate,
+        );
+      });
+      const restorePrior = () => {
+        if (!prior) return;
+        const snapshotPrior = prior;
+        setGroups((current) =>
+          current.map((candidate) =>
+            candidate.id === groupId
+              ? {
+                  ...candidate,
+                  unread: snapshotPrior.unread ? true : candidate.unread,
+                  snoozedUntil:
+                    candidate.snoozedUntil === null
+                      ? snapshotPrior.snoozedUntil
+                      : candidate.snoozedUntil,
+                }
+              : candidate,
+          ),
+        );
+      };
       const visit = readVisit.current.visit;
-      void readInOrder(`group:${groupId}`, () =>
+      void readInOrder(key, () =>
         !manuallyUnread.current.has(groupId) && autoReadStillWanted(readVisit.current.visit, visit)
           ? rpc.threads.markRead({ groupId })
           : Promise.resolve(null),
       )
         .then((answer) => {
+          const released = settleOptimisticRead(key, token);
           if (!answer) {
             readVisibleGroups.current.delete(groupId);
+            if (released && !manuallyUnread.current.has(groupId)) restorePrior();
             return;
           }
           captureReadBoundary(visit, answer.unreadAfterSeq);
+          if (manuallyUnread.current.has(groupId)) return;
           setGroups((current) => {
             current = endWake(current, groupId);
             const group = current.find((candidate) => candidate.id === groupId);
@@ -153,9 +249,12 @@ export function useChatRead({
         })
         .catch(() => {
           readVisibleGroups.current.delete(groupId);
+          if (settleOptimisticRead(key, token) && !manuallyUnread.current.has(groupId)) {
+            restorePrior();
+          }
         });
     },
-    [readInOrder, captureReadBoundary],
+    [readInOrder, rpc, setGroups, captureReadBoundary],
   );
   /** A new bot reply in an open group is read again, once per reply. */
   const markGroupReadOnReply = useCallback(
@@ -199,9 +298,11 @@ export function useChatRead({
   /** Mark as Unread from a group message: the next open starts the New divider there. */
   const markGroupUnreadFrom = useCallback(
     (groupId: string, messageId: string) => {
+      const key: OptimisticUnreadKey = `group:${groupId}`;
+      clearOptimisticRead(key);
       manuallyUnread.current.add(groupId);
       const visit = readVisit.current.visit;
-      void readInOrder(`group:${groupId}`, () => rpc.threads.markUnread({ groupId, messageId }))
+      void readInOrder(key, () => rpc.threads.markUnread({ groupId, messageId }))
         .then(() => {
           if (readVisit.current.visit === visit) {
             setMarkedUnread({ visit, messageId });
@@ -217,23 +318,55 @@ export function useChatRead({
 
   /** Mark as Read or Unread from the chat list. */
   function toggleGroupUnread(groupId: string, unread: boolean) {
-    if (unread) manuallyUnread.current.add(groupId);
-    else {
+    const key: OptimisticUnreadKey = `group:${groupId}`;
+    let token: number | undefined;
+    let prior: { unread: boolean; snoozedUntil?: string | null } | undefined;
+    if (unread) {
+      clearOptimisticRead(key);
+      manuallyUnread.current.add(groupId);
+    } else {
       manuallyUnread.current.delete(groupId);
-      if (readVisit.current.chat === `group:${groupId}`) setMarkedUnread(null);
+      if (readVisit.current.chat === key) setMarkedUnread(null);
+      token = beginOptimisticRead(key);
+      setGroups((current) => {
+        const target = current.find((group) => group.id === groupId);
+        if (!target) return current;
+        prior = { unread: target.unread, snoozedUntil: target.snoozedUntil };
+        const nextSnooze = chatWoke(target, Date.now()) ? null : target.snoozedUntil;
+        if (!target.unread && nextSnooze === target.snoozedUntil) return current;
+        return current.map((group) =>
+          group.id === groupId ? { ...group, unread: false, snoozedUntil: nextSnooze } : group,
+        );
+      });
     }
-    const request = readInOrder(`group:${groupId}`, () =>
+    const request = readInOrder(key, () =>
       unread ? rpc.threads.markUnread({ groupId }) : rpc.threads.markRead({ groupId }),
     );
     void request
-      .then(() =>
+      .then(() => {
+        if (token !== undefined) settleOptimisticRead(key, token);
         setGroups((current) =>
           (unread ? current : endWake(current, groupId)).map((group) =>
             group.id === groupId ? { ...group, unread } : group,
           ),
-        ),
-      )
+        );
+      })
       .catch(() => {
+        if (token !== undefined && settleOptimisticRead(key, token) && prior) {
+          const snapshotPrior = prior;
+          setGroups((current) =>
+            current.map((group) =>
+              group.id === groupId
+                ? {
+                    ...group,
+                    unread: snapshotPrior.unread ? true : group.unread,
+                    snoozedUntil:
+                      group.snoozedUntil === null ? snapshotPrior.snoozedUntil : group.snoozedUntil,
+                  }
+                : group,
+            ),
+          );
+        }
         // A failed Mark as Unread leaves the group as it was, readable again.
         if (unread) manuallyUnread.current.delete(groupId);
       });

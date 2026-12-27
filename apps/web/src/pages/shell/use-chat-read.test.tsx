@@ -246,3 +246,13 @@ describe("useChatRead Mark as Unread", () => {
     expect(sent()).toHaveLength(2);
   });
 });
+
+it("clears the unread dot optimistically before markRead resolves and restores it on error", async () => {
+  await open({ active: botA });
+  expect(sent()).toEqual([["markRead", "bot-a"]]);
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+
+  requests[0]!.reject(new Error("offline"));
+  await flush();
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(true);
+});
