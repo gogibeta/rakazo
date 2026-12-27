@@ -1,0 +1,197 @@
+import type { ThreadSnapshot } from "@rakazo/contracts";
+import { reconcileRefreshedThread, withAbort } from "@rakazo/core";
+import { useCallback, useEffect, useRef } from "react";
+import { bestEffort } from "./best-effort";
+import { localCache } from "./local-cache";
+import type { ChatTarget, SpaceQueries } from "./query";
+import { queryClient, scopeIdsFromQueryKey, spaceQueries } from "./query";
+import type { RpcClient } from "./rpc";
+import { rpcForSpace } from "./rpc";
+import { sharedInflight } from "./shared-inflight";
+
+/** How many uncached chats from the top of the sidebar warm in the background for instant switching. */
+export const PRELOADED_CHATS = 12;
+
+/** Skip re-prefetching a chat whose snapshot was cached or prefetched moments ago. */
+const PREFETCH_FRESH_MS = 15_000;
+
+const inflightThreads = new Map<string, Promise<ThreadSnapshot>>();
+const cachedAt = new Map<string, number>();
+
+function inflightKey(queryKey: readonly unknown[]): string {
+  return JSON.stringify(queryKey);
+}
+
+/** Remember that a chat's snapshot was just cached so hover prefetching won't re-fetch it right away. */
+export function noteThreadCached(queryKey: readonly unknown[]): void {
+  cachedAt.set(inflightKey(queryKey), Date.now());
+}
+
+/**
+ * Attach to an in-flight prefetch for this chat on initial open instead of starting a duplicate
+ * threads.get, while still respecting the caller's AbortSignal.
+ */
+export function takeInflightThread(
+  queryKey: readonly unknown[],
+  signal?: AbortSignal,
+): Promise<ThreadSnapshot> | undefined {
+  const pending = inflightThreads.get(inflightKey(queryKey));
+  return pending && (signal ? withAbort(pending, signal) : pending);
+}
+
+/** Prefetch a chat's snapshot into the query cache; concurrent callers share one request. */
+export function prefetchThread(
+  queries: SpaceQueries,
+  rpc: RpcClient,
+  target: ChatTarget,
+  signal?: AbortSignal,
+  options?: { force?: boolean },
+): Promise<ThreadSnapshot | undefined> {
+  const queryKey = queries.threads.get.queryKey({ input: target });
+  const key = inflightKey(queryKey);
+  if (
+    !options?.force &&
+    queryClient.getQueryData(queryKey) !== undefined &&
+    Date.now() - (cachedAt.get(key) ?? 0) < PREFETCH_FRESH_MS
+  ) {
+    return Promise.resolve(undefined);
+  }
+  // Sidebar cleanup cancels its wait. An open chat may still need the shared read.
+  const pending = sharedInflight(inflightThreads, key, async () => {
+    const snap = await rpc.threads.get(target);
+    const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
+      if (!existing || existing.threadId !== snap.threadId) return snap;
+      // Progress can arrive before the request that carries the corresponding run record.
+      const { snapshot, computer } = reconcileRefreshedThread(
+        existing,
+        snap,
+        existing.computer ?? null,
+      );
+      return (snapshot.computer ?? null) === computer
+        ? snapshot
+        : { ...snapshot, computer: computer ?? undefined };
+    });
+    cachedAt.set(key, Date.now());
+    const result = latest ?? snap;
+    const { userId, spaceId } = scopeIdsFromQueryKey(queryKey);
+    void localCache.persistThread(userId, spaceId, target, result);
+    // A chat opened during the fetch shares this result and writes it back to the cache.
+    return result;
+  });
+  return bestEffort(
+    "prefetch thread snapshot",
+    signal ? withAbort(pending, signal) : pending,
+    signal,
+  );
+}
+
+/**
+ * Warms up to PRELOADED_CHATS uncached chats in rendered sidebar order, one at a time,
+ * so switching into them paints at once instead of waiting on a cold threads.get.
+ */
+export async function preloadTopChats({
+  queries,
+  rpc,
+  targets,
+  signal,
+}: {
+  queries: SpaceQueries;
+  rpc: RpcClient;
+  targets: readonly ChatTarget[];
+  signal: AbortSignal;
+}): Promise<boolean> {
+  let warmed = 0;
+  for (const target of targets) {
+    if (signal.aborted) return false;
+    const queryKey = queries.threads.get.queryKey({ input: target });
+    if (queryClient.getQueryData(queryKey) !== undefined) continue;
+    await prefetchThread(queries, rpc, target, signal);
+    if (signal.aborted) return false;
+    warmed += 1;
+    if (warmed >= PRELOADED_CHATS) break;
+  }
+  return !signal.aborted;
+}
+
+export type UnreadPreloadTarget = {
+  target: ChatTarget;
+  /** Optional Space id when warming an unread chat in another Space. */
+  spaceId?: string;
+  /** Changes when new activity arrives in this chat (e.g. updatedAt + preview), triggering a background refresh. */
+  stamp: string;
+};
+
+/** Prefetches sidebar chats on intent, warms top uncached chats, and refreshes unread chats in the background. */
+export function useChatPreload({
+  ready,
+  userId,
+  spaceId,
+  queries,
+  rpc,
+  targets,
+  unreadTargets = [],
+}: {
+  ready: boolean;
+  userId: string | undefined;
+  spaceId: string | null;
+  queries: SpaceQueries;
+  rpc: RpcClient;
+  targets: readonly ChatTarget[];
+  unreadTargets?: readonly UnreadPreloadTarget[];
+}) {
+  const hasTargets = targets.length > 0;
+  const targetsRef = useRef(targets);
+  targetsRef.current = targets;
+  const preloadedSpaceRef = useRef<string | null>(null);
+  const warmedUnreadRef = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!ready || !hasTargets || !spaceId || preloadedSpaceRef.current === spaceId) return;
+    const abort = new AbortController();
+    void preloadTopChats({ queries, rpc, targets: targetsRef.current, signal: abort.signal }).then(
+      (completed) => {
+        if (completed) preloadedSpaceRef.current = spaceId;
+      },
+    );
+    return () => abort.abort();
+  }, [ready, hasTargets, spaceId, queries, rpc]);
+
+  const unreadSignature = unreadTargets
+    .map(
+      (entry) =>
+        `${entry.spaceId ?? spaceId ?? ""}:${"groupId" in entry.target ? entry.target.groupId : entry.target.botId}:${entry.stamp}`,
+    )
+    .join("|");
+  const unreadRef = useRef(unreadTargets);
+  unreadRef.current = unreadTargets;
+  useEffect(() => {
+    if (!ready || !spaceId || unreadRef.current.length === 0) return;
+    const abort = new AbortController();
+    void (async () => {
+      for (const { target, spaceId: entrySpaceId, stamp } of unreadRef.current) {
+        if (abort.signal.aborted) return;
+        const targetSpaceId = entrySpaceId ?? spaceId;
+        const key = `${targetSpaceId}:${"groupId" in target ? `g:${target.groupId}` : `b:${target.botId}`}`;
+        if (warmedUnreadRef.current.get(key) === stamp) continue;
+        const targetQueries =
+          targetSpaceId === spaceId ? queries : spaceQueries(userId ?? null, targetSpaceId);
+        const targetRpc = targetSpaceId === spaceId ? rpc : rpcForSpace(targetSpaceId);
+        const snap = await prefetchThread(targetQueries, targetRpc, target, abort.signal, {
+          force: true,
+        });
+        if (abort.signal.aborted) return;
+        if (snap) warmedUnreadRef.current.set(key, stamp);
+      }
+    })();
+    return () => abort.abort();
+  }, [ready, spaceId, userId, unreadSignature, queries, rpc]);
+
+  return useCallback(
+    (chatSpaceId: string, target: ChatTarget) => {
+      const targetQueries =
+        chatSpaceId === spaceId ? queries : spaceQueries(userId ?? null, chatSpaceId);
+      const targetRpc = chatSpaceId === spaceId ? rpc : rpcForSpace(chatSpaceId);
+      void prefetchThread(targetQueries, targetRpc, target);
+    },
+    [queries, rpc, spaceId, userId],
+  );
+}

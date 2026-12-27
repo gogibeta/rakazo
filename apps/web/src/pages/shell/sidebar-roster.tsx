@@ -24,14 +24,18 @@ import {
   Users,
 } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
 import type { BotsSidebarDensity } from "../../lib/bots-sidebar-density-pref";
+import { useChatPreload } from "../../lib/preload-chats";
+import type { ChatTarget } from "../../lib/query";
+import { useQueryUserId, useSpaceQueries } from "../../lib/query";
 import {
   compactRosterStatusLabel,
   rosterHasUndismissedRunError,
   rosterWorkStatusLabel,
 } from "../../lib/roster-status";
+import { useSpaceRpc } from "../../lib/space-rpc";
 import type { RosterDropAction, RosterDropTarget } from "./roster-drop";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import { useRedrawAtMidnight } from "./use-redraw-at-midnight";
@@ -101,6 +105,82 @@ export function SidebarRoster({
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
+  const userId = useQueryUserId();
+  const queries = useSpaceQueries();
+  const rpc = useSpaceRpc();
+  const currentSpaceId = bootstrapMe?.spaceId ?? null;
+  const pointerOpenedRef = useRef<{ key: string; target: EventTarget } | null>(null);
+  useEffect(() => {
+    const clearPointerOpened = () => {
+      pointerOpenedRef.current = null;
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      const pending = pointerOpenedRef.current;
+      if (!pending) return;
+      if (
+        !(pending.target instanceof Node) ||
+        !(event.target instanceof Node) ||
+        !pending.target.contains(event.target)
+      ) {
+        pointerOpenedRef.current = null;
+      }
+    };
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", clearPointerOpened);
+    window.addEventListener("dragstart", clearPointerOpened);
+    window.addEventListener("blur", clearPointerOpened);
+    return () => {
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", clearPointerOpened);
+      window.removeEventListener("dragstart", clearPointerOpened);
+      window.removeEventListener("blur", clearPointerOpened);
+    };
+  }, []);
+  const currentSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> =
+    [];
+  const crossSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> = [];
+  const otherPreloadTargets: ChatTarget[] = [];
+  if (currentSpaceId) {
+    for (const group of sidebarGroups) {
+      for (const item of group.bots) {
+        const isCurrentSpace = item.chat.spaceId === currentSpaceId;
+        const isCurrent =
+          isCurrentSpace &&
+          (item.kind === "bot"
+            ? !inGroup && active?.id === item.chat.id
+            : inGroup && activeGroup?.id === item.chat.id);
+        if (isCurrent) continue;
+        const target: ChatTarget =
+          item.kind === "bot" ? { botId: item.chat.id } : { groupId: item.chat.id };
+        if (item.chat.unread) {
+          const entry = {
+            target,
+            spaceId: item.chat.spaceId,
+            stamp: `${item.chat.updatedAt ?? ""}:${item.chat.preview ?? ""}`,
+          };
+          if (isCurrentSpace) currentSpaceUnreadTargets.push(entry);
+          else if (crossSpaceUnreadTargets.length < 6) crossSpaceUnreadTargets.push(entry);
+        } else if (isCurrentSpace) {
+          otherPreloadTargets.push(target);
+        }
+      }
+    }
+  }
+  const unreadPreloadTargets = [...currentSpaceUnreadTargets, ...crossSpaceUnreadTargets];
+  // Warm current-Space unread chats first, then remaining sidebar chats in rendered order.
+  const preloadTargets: ChatTarget[] = [
+    ...currentSpaceUnreadTargets.map((entry) => entry.target),
+    ...otherPreloadTargets,
+  ];
+  const onPrefetchChat = useChatPreload({
+    ready: Boolean(activeSnapshot),
+    userId: userId ?? undefined,
+    spaceId: currentSpaceId,
+    queries,
+    rpc,
+    targets: preloadTargets,
+    unreadTargets: unreadPreloadTargets,
+  });
   return (
     <>
       {sidebarGroups.map((group, groupIndex) => {
@@ -393,11 +473,68 @@ export function SidebarRoster({
                       event.preventDefault();
                       reorderRosterBot(item.chat.id, target, groupBotIds);
                     }}
-                    onClick={() => {
-                      openSpaceChat(
-                        item.chat.spaceId,
-                        item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`,
-                      );
+                    onMouseEnter={
+                      selected
+                        ? undefined
+                        : () =>
+                            onPrefetchChat(
+                              item.chat.spaceId,
+                              item.kind === "bot"
+                                ? { botId: item.chat.id }
+                                : { groupId: item.chat.id },
+                            )
+                    }
+                    onPointerDown={
+                      selected
+                        ? undefined
+                        : (event) => {
+                            if (
+                              event.pointerType === "mouse" &&
+                              event.button === 0 &&
+                              !event.metaKey &&
+                              !event.ctrlKey &&
+                              !event.shiftKey &&
+                              !event.altKey &&
+                              item.chat.spaceId === currentSpaceId
+                            ) {
+                              const path =
+                                item.kind === "bot"
+                                  ? `/app/${item.chat.id}`
+                                  : `/app/g/${item.chat.id}`;
+                              pointerOpenedRef.current = {
+                                key: `${item.chat.spaceId}:${path}`,
+                                target: event.currentTarget,
+                              };
+                              openSpaceChat(item.chat.spaceId, path);
+                              return;
+                            }
+                            onPrefetchChat(
+                              item.chat.spaceId,
+                              item.kind === "bot"
+                                ? { botId: item.chat.id }
+                                : { groupId: item.chat.id },
+                            );
+                          }
+                    }
+                    onFocus={
+                      selected
+                        ? undefined
+                        : () =>
+                            onPrefetchChat(
+                              item.chat.spaceId,
+                              item.kind === "bot"
+                                ? { botId: item.chat.id }
+                                : { groupId: item.chat.id },
+                            )
+                    }
+                    onClick={(event) => {
+                      const path =
+                        item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`;
+                      const key = `${item.chat.spaceId}:${path}`;
+                      const suppressed = event.detail > 0 && pointerOpenedRef.current?.key === key;
+                      pointerOpenedRef.current = null;
+                      if (suppressed) return;
+                      openSpaceChat(item.chat.spaceId, path);
                     }}
                     // Focus the row so closing the menu returns focus here.
                     onContextMenu={(event) => event.currentTarget.focus()}

@@ -1,0 +1,27 @@
+let cachedUserId: string | null | undefined;
+const listeners = new Set<(userId: string | null) => void>();
+
+/** Current signed-in user id tracked by the query cache, or `undefined` before auth settles. */
+export function getQueryUserId(): string | null | undefined {
+  return cachedUserId;
+}
+
+/** Subscribes to sign-in, sign-out, and user-switch transitions without importing `query.ts`. */
+export function onQueryUserChange(listener: (userId: string | null) => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Records the active user id and notifies subscribers (returns subscriber count). */
+export function notifyQueryUserChange(userId: string | null): number {
+  cachedUserId = userId;
+  for (const listener of listeners) listener(userId);
+  return listeners.size;
+}
+
+/** Test helper: resets the tracked user id back to unset without notifying listeners. */
+export function resetQueryUser(): void {
+  cachedUserId = undefined;
+}
